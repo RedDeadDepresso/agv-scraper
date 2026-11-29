@@ -51,7 +51,9 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
   }
 
 indices/agv_series.json is the same file without `chars` and `names` (the latter only points
-into `chars`): {"version", "langs", "series", "aliases"}. The games of series.json (SERIES_URL) are
+into `chars`): {"version", "langs", "series", "scores", "aliases"}. `scores` has one number per
+series, its popularity (the summed score of its characters; a gacha game, whose characters are not
+in the index, gets the highest of all). The games of series.json (SERIES_URL) are
 merged into it: each is appended after the Bangumi series (and the VTubers' one), so the indices of
 the other series do not change. Its titles fill the languages of `langs` ("" when it has none; the
 extra ones such as ko_kr are not kept) and its `game`, every title and every alias are added to
@@ -691,11 +693,20 @@ def vtuber_names(rec: dict, s2t: Callable[[str], str] | None) -> tuple[list[str]
 def build_series_index(index: dict, gacha: list) -> dict:
     """`index` without `chars` / `names`, with the games of series.json (`gacha`) appended to
     `series` and their names added to `aliases` (a game wins a clash with an existing alias).
+    `scores` has one number per series, its popularity: the summed score (`collects`) of the
+    characters of `index` that are in it. The characters of a gacha game are not in `index`, so
+    a game gets the highest score of all (the gacha games are the best known ones).
     `index` itself is not changed. A game with no title at all is skipped; one whose
     norm()ed names are all already used by another game of `gacha` is still added."""
     langs = index["langs"]
     series = [list(t) for t in index["series"]]
     aliases = dict(index["aliases"])
+    scores = [0] * len(series)
+    for _names, series_ids, score, *_birth in index.get("chars", ()):
+        for si in series_ids:
+            if 0 <= si < len(scores):
+                scores[si] += score
+    top = max(scores, default=0)
     added = 0
     for entry in gacha:
         if not isinstance(entry, dict):
@@ -709,6 +720,7 @@ def build_series_index(index: dict, gacha: list) -> dict:
             continue
         si = len(series)
         series.append(per)
+        scores.append(top)
         every = [game, *(v for v in titles.values() if isinstance(v, str)),
                  *(a for a in entry.get("aliases") or () if isinstance(a, str))]
         for text in every:
@@ -716,7 +728,8 @@ def build_series_index(index: dict, gacha: list) -> dict:
                 aliases[key] = si
         added += 1
     print(f"gacha series merged: {added}")
-    return {"version": index["version"], "langs": langs, "series": series, "aliases": aliases}
+    return {"version": index["version"], "langs": langs, "series": series, "scores": scores,
+            "aliases": aliases}
 
 
 def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,

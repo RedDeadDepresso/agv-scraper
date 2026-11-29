@@ -771,7 +771,7 @@ def test_series_index_has_no_chars_and_appends_the_gacha_games(index):
     before = json.dumps(index, sort_keys=True)
     out = main.build_series_index(index, GACHA)
     assert json.dumps(index, sort_keys=True) == before                # the input is untouched
-    assert list(out) == ["version", "langs", "series", "aliases"]
+    assert list(out) == ["version", "langs", "series", "scores", "aliases"]
     assert out["langs"] == index["langs"]
     assert out["series"][:3] == index["series"]                       # existing indices do not move
     assert out["series"][3:] == [["Genshin Impact", "原神", "原神", "原神"],
@@ -792,3 +792,10 @@ def test_series_index_without_traditional_chinese(index):
     index = {**index, "langs": ["en_us", "ja_jp", "zh_cn"], "series": [t[:3] for t in index["series"]]}
     out = main.build_series_index(index, GACHA[:1])
     assert out["series"][3] == ["Genshin Impact", "原神", "原神"]
+
+
+def test_series_scores_are_the_summed_character_scores_and_games_get_the_top(index):
+    out = main.build_series_index(index, GACHA)
+    assert len(out["scores"]) == len(out["series"]) == 6
+    assert out["scores"][:3] == [5000, 40, 777]                              # subjects 1, 10, 40
+    assert out["scores"][3:] == [max(out["scores"][:3])] * 3                 # the gacha games

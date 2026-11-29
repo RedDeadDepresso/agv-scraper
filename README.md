@@ -54,7 +54,7 @@ The format is described at the top of `main.py`.
 ## Series-only index
 
 `indices/agv_series.json` is the same index without `chars` and `names`
-(`{"version", "langs", "series", "aliases"}`). The gacha games of the fetched `config/series.json`
+(`{"version", "langs", "series", "scores", "aliases"}`). `scores` has one number per series, its popularity: the summed score of its characters. A gacha game has no characters in the index, so it gets the highest score of all. The gacha games of the fetched `config/series.json`
 are merged into it: each is appended after the Bangumi series (the indices of the others do not
 change), its titles fill the languages of `langs`, and its `game`, titles and `aliases` become
 `aliases` keys. If a name clashes with a Bangumi series, the gacha game wins.
