@@ -39,7 +39,7 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
    `extra` included). The birthday of a VTuber with an English name is found on Amatsukaze by
    that name (norm(); the list is AMATSUKAZE_URL, saved in data/amatsukaze_vtubers.json and
    extended on the next run until the first saved VTuber).
-8. Write indices/agv.json (version 1):
+8. Write indices/agv.json (version 1) and, next to it, indices/agv_series.json (see below):
 
   {
     "version": 1,
@@ -49,6 +49,13 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
     "chars":   [[["Tohsaka, Rin", "遠坂, 凛", "远坂, 凛", "遠坂, 凛"], [series idx], collects, 2, 3], ...],
     "names":   {"<norm name form>": [<chars idx>, ...]}  # every name and alias, both orders
   }
+
+indices/agv_series.json is the same file without `chars` and `names` (the latter only points
+into `chars`): {"version", "langs", "series", "aliases"}. The games of series.json (SERIES_URL) are
+merged into it: each is appended after the Bangumi series (and the VTubers' one), so the indices of
+the other series do not change. Its titles fill the languages of `langs` ("" when it has none; the
+extra ones such as ko_kr are not kept) and its `game`, every title and every alias are added to
+`aliases`; on a clash with a Bangumi series the game wins.
 
 A character's birthday (the infobox `生日`, see parse_birthday) is the month and day appended to
 its entry, as in the example ("遠坂, 凛" was born on 3 February); characters without one (or
@@ -85,6 +92,7 @@ DATA_DIR = ROOT / "data"                      # the extracted .jsonlines files
 LATEST_FILE = ROOT / "config" / "latest.json"           # the release the files in data/ come from
 BANGUMI_ETAG_FILE = ROOT / "config" / "bangumi_data_etag.txt"   # ETag of the data/data.json download
 OUTPUT = ROOT / "indices" / "agv.json"
+SERIES_OUTPUT = ROOT / "indices" / "agv_series.json"   # the same index without characters, gacha series merged in
 
 LATEST_URL = "https://raw.githubusercontent.com/bangumi/Archive/refs/heads/master/aux/latest.json"
 # The gacha games the other scraper covers; the subjects with their `bangumi_id` are left out.
@@ -680,6 +688,37 @@ def vtuber_names(rec: dict, s2t: Callable[[str], str] | None) -> tuple[list[str]
 # Index
 # ---------------------------------------------------------------------------
 
+def build_series_index(index: dict, gacha: list) -> dict:
+    """`index` without `chars` / `names`, with the games of series.json (`gacha`) appended to
+    `series` and their names added to `aliases` (a game wins a clash with an existing alias).
+    `index` itself is not changed. A game with no title at all is skipped; one whose
+    norm()ed names are all already used by another game of `gacha` is still added."""
+    langs = index["langs"]
+    series = [list(t) for t in index["series"]]
+    aliases = dict(index["aliases"])
+    added = 0
+    for entry in gacha:
+        if not isinstance(entry, dict):
+            continue
+        titles = entry.get("title") if isinstance(entry.get("title"), dict) else {}
+        per = [titles.get(lang) if isinstance(titles.get(lang), str) else "" for lang in langs]
+        game = entry.get("game") if isinstance(entry.get("game"), str) else ""
+        if not any(per):
+            per[0] = game                                # at least the English slot
+        if not any(per):
+            continue
+        si = len(series)
+        series.append(per)
+        every = [game, *(v for v in titles.values() if isinstance(v, str)),
+                 *(a for a in entry.get("aliases") or () if isinstance(a, str))]
+        for text in every:
+            if key := norm(text):
+                aliases[key] = si
+        added += 1
+    print(f"gacha series merged: {added}")
+    return {"version": index["version"], "langs": langs, "series": series, "aliases": aliases}
+
+
 def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
                 exclude: frozenset[int] = frozenset(), vtubers: list[dict] = (),
                 english: tuple[dict[int, str], dict[str, str]] | None = None,
@@ -783,9 +822,16 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
             "chars": chars, "names": names}
 
 
+def write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"wrote {path} ({path.stat().st_size / 1e6:.2f} MB)")
+
+
 def main() -> None:
     try:
-        exclude = excluded_ids(fetch_series())
+        gacha = fetch_series()
+        exclude = excluded_ids(gacha)
     except Exception as e:
         sys.exit(f"Could not fetch {SERIES_URL}: {e}")
     try:
@@ -800,9 +846,8 @@ def main() -> None:
     english = english_titles(json.loads(update_bangumi_data().read_text(encoding="utf-8")).get("items", []))
     english_names = read_english_names(update_mal_dataset())
     index = build_index(DATA_DIR, s2t, exclude, vtubers, english, english_names, birthdays)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"wrote {OUTPUT} ({OUTPUT.stat().st_size / 1e6:.2f} MB)")
+    write_json(OUTPUT, index)
+    write_json(SERIES_OUTPUT, build_series_index(index, gacha))
 
 
 if __name__ == "__main__":

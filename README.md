@@ -46,10 +46,18 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    `id`, `name` and `birthday` of every VTuber, newest debut first). The first run fetches the whole
    list, later runs only the pages up to the first VTuber already saved. A VTuber with an English
    name gets the birthday of the Amatsukaze VTuber with the same `name` (compared with `norm()`);
-7. writes `indices/agv.json`; a character whose Bangumi infobox has a readable birthday (`生日`,
+7. writes `indices/agv.json` and `indices/agv_series.json` (see below); a character whose Bangumi infobox has a readable birthday (`生日`,
    e.g. `9月28日`, `9/28` or `2000-09-28`; the year is ignored) gets its month and day appended to its entry.
 
 The format is described at the top of `main.py`.
+
+## Series-only index
+
+`indices/agv_series.json` is the same index without `chars` and `names`
+(`{"version", "langs", "series", "aliases"}`). The gacha games of the fetched `config/series.json`
+are merged into it: each is appended after the Bangumi series (the indices of the others do not
+change), its titles fill the languages of `langs`, and its `game`, titles and `aliases` become
+`aliases` keys. If a name clashes with a Bangumi series, the gacha game wins.
 
 ## Published file
 

@@ -751,3 +751,44 @@ def test_vtuber_birthday_is_appended_when_the_english_name_matches(data):
     assert all(len(c) == 3 for k, c in added.items() if k != "Ninomae Ina'nis")
     no_births = main.build_index(data, t2s_like, vtubers=VTUBERS)
     assert all(len(c) == 3 for c in no_births["chars"][-4:])
+
+
+# --- series-only index -----------------------------------------------------
+
+GACHA = [
+    {"game": "Genshin Impact", "bangumi_id": 284157,
+     "title": {"en_us": "Genshin Impact", "ja_jp": "原神", "ko_kr": "원신", "zh_cn": "原神", "zh_tw": "原神"},
+     "aliases": ["Genshin"]},
+    {"game": "Neverness to Everness", "bangumi_id": 503983,
+     "title": {"en_us": "Neverness to Everness", "zh_cn": "异环", "zh_tw": "異環"}, "aliases": ["NTE"]},
+    {"game": "Final Fantasy X", "title": {}, "aliases": []},          # clashes with a Bangumi series
+    {"game": "", "title": {}},                                         # nothing to add
+    "not a dict",
+]
+
+
+def test_series_index_has_no_chars_and_appends_the_gacha_games(index):
+    before = json.dumps(index, sort_keys=True)
+    out = main.build_series_index(index, GACHA)
+    assert json.dumps(index, sort_keys=True) == before                # the input is untouched
+    assert list(out) == ["version", "langs", "series", "aliases"]
+    assert out["langs"] == index["langs"]
+    assert out["series"][:3] == index["series"]                       # existing indices do not move
+    assert out["series"][3:] == [["Genshin Impact", "原神", "原神", "原神"],
+                                 ["Neverness to Everness", "", "异环", "異環"],
+                                 ["Final Fantasy X", "", "", ""]]
+    json.dumps(out, ensure_ascii=False)
+
+
+def test_gacha_names_are_aliases_and_win_a_clash(index):
+    a = main.build_series_index(index, GACHA)["aliases"]
+    assert a[norm("Genshin")] == a[norm("原神")] == a[norm("genshin impact")] == 3
+    assert a[norm("NTE")] == a[norm("異環")] == 4
+    assert a[norm("FSN")] == 0                                        # Bangumi aliases are kept
+    assert a[norm("Final Fantasy X")] == 5                            # the game replaces the Bangumi series
+
+
+def test_series_index_without_traditional_chinese(index):
+    index = {**index, "langs": ["en_us", "ja_jp", "zh_cn"], "series": [t[:3] for t in index["series"]]}
+    out = main.build_series_index(index, GACHA[:1])
+    assert out["series"][3] == ["Genshin Impact", "原神", "原神"]
