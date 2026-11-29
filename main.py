@@ -96,7 +96,7 @@ SERIES_OUTPUT = ROOT / "indices" / "agv_series.json"   # the same index without 
 
 LATEST_URL = "https://raw.githubusercontent.com/bangumi/Archive/refs/heads/master/aux/latest.json"
 # The gacha games the other scraper covers; the subjects with their `bangumi_id` are left out.
-SERIES_URL = "https://raw.githubusercontent.com/RedDeadDepresso/gacha-character-scraper/refs/heads/main/config/series.json"
+SERIES_URL = "https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/config/series.json"
 # The VTuber database (https://github.com/dd-center/vdb); its `vtuber` entries are added last.
 VTUBERS_URL = "https://vdb.vtbs.moe/json/list.json"
 VTUBER_SERIES = "VTubers"
@@ -139,7 +139,7 @@ _CJK = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uac00-
 
 def _open(url: str):
     return urllib.request.urlopen(
-        urllib.request.Request(url, headers={"User-Agent": "agv-character-scraper"}), timeout=60)
+        urllib.request.Request(url, headers={"User-Agent": "agv-scraper"}), timeout=60)
 
 
 def fetch_json(url: str):
@@ -153,7 +153,7 @@ def fetch_latest() -> dict:
 
 
 def fetch_series() -> list:
-    """The gacha-character-scraper's config/series.json (not saved)."""
+    """The gacha-scraper's config/series.json (not saved)."""
     return fetch_json(SERIES_URL)
 
 
@@ -252,7 +252,7 @@ def download(url: str, dest: Path, digest: str = "") -> None:
 def download_if_changed(url: str, dest: Path, etag: str = "") -> str | None:
     """Stream `url` to `dest` unless the server says it still has `etag` (HTTP 304).
     Returns the new ETag ("" if the server sent none), or None when nothing changed."""
-    req = urllib.request.Request(url, headers={"User-Agent": "agv-character-scraper"})
+    req = urllib.request.Request(url, headers={"User-Agent": "agv-scraper"})
     if etag:
         req.add_header("If-None-Match", etag)
     dest.parent.mkdir(parents=True, exist_ok=True)

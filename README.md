@@ -1,4 +1,4 @@
-# agv-character-scraper
+# agv-scraper
 
 Builds the character / series index that KKAFIO uses to give the LLM name and series hints in
 **Group Characters** and **Rename Characters**. The data comes from the
@@ -18,8 +18,8 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    saves `config/latest.json`;
 2. keeps the animation and games tagged `visual novel`, `japan` or `jrpg` (`TAGS` in `main.py`),
    except the gacha games: those whose subject id is the `bangumi_id` of an entry in the
-   gacha-character-scraper's
-   [`config/series.json`](https://raw.githubusercontent.com/RedDeadDepresso/gacha-character-scraper/refs/heads/main/config/series.json)
+   gacha-scraper's
+   [`config/series.json`](https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/config/series.json)
    (fetched every run, not saved);
 3. gives each of their characters the earliest released of those subjects as its series (the
    subject's `date`, then the lowest id), so a game wins over its anime adaptation;
@@ -63,9 +63,9 @@ change), its titles fill the languages of `langs`, and its `game`, titles and `a
 
 `indices/agv.json` is served by GitHub Pages:
 
-    https://reddeaddepresso.github.io/agv-character-scraper/indices/agv.json
+    https://reddeaddepresso.github.io/agv-scraper/indices/agv.json
 
-KKAFIO checks `https://api.github.com/repos/RedDeadDepresso/agv-character-scraper/commits` and
+KKAFIO checks `https://api.github.com/repos/RedDeadDepresso/agv-scraper/commits` and
 downloads the file again only when the latest commit changed, so **commit the new
 `indices/agv.json` after every run**.
 
