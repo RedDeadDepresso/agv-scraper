@@ -66,13 +66,17 @@ change), its titles fill the languages of `langs`, and its `game`, titles and `a
 
 ## Published file
 
-`indices/agv.json` is served by GitHub Pages:
+`.github/workflows/deploy.yml` runs the tests and `python main.py`, then deploys `indices/` to
+GitHub Pages. It runs on the 1st of every month, on a push to `main` that changes the script, and by hand
+(Actions tab → *Build index and deploy to GitHub Pages* → *Run workflow*). `cache/` is kept
+between runs with `actions/cache`, so unchanged downloads are skipped. One-time setup:
+**Settings → Pages → Source: GitHub Actions**.
+
+The file is served at:
 
     https://reddeaddepresso.github.io/agv-scraper/indices/agv.json
 
-KKAFIO checks `https://api.github.com/repos/RedDeadDepresso/agv-scraper/commits` and
-downloads the file again only when the latest commit changed, so **commit the new
-`indices/agv.json` after every run**.
+`indices/` is git-ignored, so nothing needs to be committed after a run.
 
 ## Keep in sync with KKAFIO
 
