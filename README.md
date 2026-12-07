@@ -12,10 +12,10 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
 (`bgm-tv-wiki` for the infoboxes; `OpenCC` is optional, for Traditional Chinese). The script
 
 1. fetches the Archive's [`aux/latest.json`](https://raw.githubusercontent.com/bangumi/Archive/refs/heads/master/aux/latest.json).
-   If it is the same as `config/latest.json` the download is skipped; otherwise it
+   If it is the same as `cache/latest.json` the download is skipped; otherwise it
    downloads the release zip, verifies its sha256, extracts only `subject.jsonlines`,
-   `subject-characters.jsonlines` and `character.jsonlines` into `data/`, deletes the zip and
-   saves `config/latest.json`;
+   `subject-characters.jsonlines` and `character.jsonlines` into `cache/`, deletes the zip and
+   saves `cache/latest.json`;
 2. keeps the animation and games tagged `visual novel`, `japan` or `jrpg` (`TAGS` in `main.py`),
    except the gacha games: those whose subject id is the `bangumi_id` of an entry in the
    gacha-scraper's
@@ -27,27 +27,27 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    (wiki infoboxes are parsed with [`bgm-tv-wiki`](https://pypi.org/project/bgm-tv-wiki/)).
    An anime whose bangumi-data entry lists a MyAnimeList id (`sites`, `mal`) gets the `english_title`
    of that anime from the [mal-anime-data](https://github.com/personalaccount5-oss/mal-anime-data)
-   catalog (`mal_catalog.db.gz`, an SQLite database of every MAL anime, saved as `data/mal_catalog.db`;
-   downloaded again only when its ETag differs from `config/mal_catalog_etag.txt`). MAL's spelling replaces
+   catalog (`mal_catalog.db.gz`, an SQLite database of every MAL anime, saved as `cache/mal_catalog.db`;
+   downloaded again only when its ETag differs from `cache/mal_catalog_etag.txt`). MAL's spelling replaces
    Bangumi's, which stays an alias; if the id or the MAL title is missing, or the catalog is unavailable,
    the next rule applies. Otherwise a series Bangumi has no English title for gets one from
-   [bangumi-data](https://github.com/bangumi-data/bangumi-data): the entry of its
-   [`dist/data.json`](https://raw.githubusercontent.com/bangumi-data/bangumi-data/refs/heads/master/dist/data.json)
+   [bangumi-data](https://github.com/bangumi-cache/bangumi-data): the entry of its
+   [`dist/data.json`](https://raw.githubusercontent.com/bangumi-cache/bangumi-cache/refs/heads/master/dist/data.json)
    that lists the series' Bangumi subject id (`sites`), or else the one whose original title
-   equals the series' Japanese title. bangumi-data only lists anime, so games are left out of this step. `data/data.json` is downloaded again
-   only when its ETag differs from the one saved in `config/bangumi_data_etag.txt`
+   equals the series' Japanese title. bangumi-data only lists anime, so games are left out of this step. `cache/data.json` is downloaded again
+   only when its ETag differs from the one saved in `cache/bangumi_data_etag.txt`
    (the request is conditional, the server answers 304 when nothing changed) or the file is missing;
 5. gives the characters Bangumi has no English name for one from the
    [MyAnimeList characters dataset](https://www.kaggle.com/datasets/syahrulapriansyah2/anime-characters):
    a row whose `alternate_name` (Japanese) equals the character's Japanese name provides the
    `name` ("Last, First"). Japanese names that several rows share with different English names are
-   not used. The archive is downloaded only if `data/mal_characters_detailed.csv` is missing; only
+   not used. The archive is downloaded only if `cache/mal_characters_detailed.csv` is missing; only
    that csv is extracted and the archive is deleted;
 6. appends the VTubers: the `vtuber` entries of the
    [VTuber database](https://vdb.vtbs.moe/json/list.json) (fetched every run, not saved; `group`,
    `fan` and `misc` entries are skipped) come after all the other characters, all in one series,
    `VTubers`, with score 0 because the database has no popularity. The database has no birthdays
-   either: they come from [Amatsukaze](https://amatsukaze.rl404.com) (`data/amatsukaze_vtubers.json`,
+   either: they come from [Amatsukaze](https://amatsukaze.rl404.com) (`cache/amatsukaze_vtubers.json`,
    `id`, `name` and `birthday` of every VTuber, newest debut first). The first run fetches the whole
    list, later runs only the pages up to the first VTuber already saved. A VTuber with an English
    name gets the birthday of the Amatsukaze VTuber with the same `name` (compared with `norm()`);

@@ -1,5 +1,7 @@
 __pycache__/
 .pytest_cache/
 .venv/
-# downloaded Archive files (see main.py)
-data/
+# downloaded / saved between runs (see main.py)
+cache/
+# generated output
+indices/

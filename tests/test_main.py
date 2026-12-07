@@ -432,7 +432,7 @@ def test_a_game_does_not_take_a_mal_title(tmp_path):
 
 @pytest.fixture
 def mal_catalog(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(main, "CACHE_DIR", tmp_path / "data")
     monkeypatch.setattr(main, "MAL_CATALOG_ETAG_FILE", tmp_path / "mal_catalog_etag.txt")
     src = make_mal_db(tmp_path / "src.db", [(1, "Cowboy Bebop", "Cowboy Bebop")])
     st = {"etag": '"m1"', "downloads": 0, "sent": [], "body": gzip.compress(src.read_bytes())}
@@ -454,9 +454,9 @@ def mal_catalog(tmp_path, monkeypatch):
 
 def test_mal_catalog_downloaded_decompressed_and_etag_saved(mal_catalog):
     path = main.update_mal_catalog()
-    assert path == main.DATA_DIR / "mal_catalog.db" and main.read_mal_titles(path) == {1: "Cowboy Bebop"}
+    assert path == main.CACHE_DIR / "mal_catalog.db" and main.read_mal_titles(path) == {1: "Cowboy Bebop"}
     assert main.MAL_CATALOG_ETAG_FILE.read_text(encoding="utf-8") == '"m1"'
-    assert [p.name for p in main.DATA_DIR.iterdir()] == ["mal_catalog.db"]          # no .part left
+    assert [p.name for p in main.CACHE_DIR.iterdir()] == ["mal_catalog.db"]          # no .part left
 
 
 def test_mal_catalog_skipped_while_the_etag_is_unchanged(mal_catalog):
@@ -471,7 +471,7 @@ def test_mal_catalog_offline_uses_the_existing_file_or_none(mal_catalog):
     mal_catalog["etag"] = '"m1"'
     main.update_mal_catalog()
     mal_catalog["etag"] = None
-    assert main.update_mal_catalog() == main.DATA_DIR / "mal_catalog.db"
+    assert main.update_mal_catalog() == main.CACHE_DIR / "mal_catalog.db"
 
 
 def test_a_bad_mal_catalog_download_keeps_the_old_one(mal_catalog):
@@ -480,7 +480,7 @@ def test_a_bad_mal_catalog_download_keeps_the_old_one(mal_catalog):
     path = main.update_mal_catalog()                                                # warns, keeps the old file
     assert main.read_mal_titles(path) == {1: "Cowboy Bebop"}
     assert main.MAL_CATALOG_ETAG_FILE.read_text(encoding="utf-8") == '"m1"'        # retried next run
-    assert sorted(p.name for p in main.DATA_DIR.iterdir()) == ["mal_catalog.db"]
+    assert sorted(p.name for p in main.CACHE_DIR.iterdir()) == ["mal_catalog.db"]
 
 
 # --- English character names from the MAL dataset --------------------------
@@ -544,7 +544,7 @@ def test_no_english_names_without_the_dataset(jp_data):
 
 @pytest.fixture
 def kaggle(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(main, "CACHE_DIR", tmp_path / "data")
     st = {"downloads": 0, "members": {"anime-characters/mal_characters_detailed.csv": MAL_CSV,
                                       "anime-characters/other.csv": "x\n"}}
 
@@ -562,8 +562,8 @@ def kaggle(tmp_path, monkeypatch):
 
 def test_mal_dataset_downloaded_extracted_and_archive_deleted(kaggle):
     path = main.update_mal_dataset()
-    assert path == main.DATA_DIR / "mal_characters_detailed.csv" and path.read_text(encoding="utf-8") == MAL_CSV
-    assert [p.name for p in main.DATA_DIR.iterdir()] == ["mal_characters_detailed.csv"]   # only the csv
+    assert path == main.CACHE_DIR / "mal_characters_detailed.csv" and path.read_text(encoding="utf-8") == MAL_CSV
+    assert [p.name for p in main.CACHE_DIR.iterdir()] == ["mal_characters_detailed.csv"]   # only the csv
 
 
 def test_mal_dataset_download_skipped_when_the_csv_exists(kaggle):
@@ -576,14 +576,14 @@ def test_mal_dataset_failures_stop_and_leave_nothing_behind(kaggle):
     kaggle["members"] = {"other.csv": "x\n"}                       # the csv is not in the archive
     with pytest.raises(SystemExit):
         main.update_mal_dataset()
-    assert list(main.DATA_DIR.iterdir()) == []                       # no archive, no .part, no csv
+    assert list(main.CACHE_DIR.iterdir()) == []                       # no archive, no .part, no csv
 
 
 # --- data.json download / ETag check ----------------------------------------
 
 @pytest.fixture
 def bdata(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(main, "CACHE_DIR", tmp_path / "data")
     monkeypatch.setattr(main, "BANGUMI_ETAG_FILE", tmp_path / "bangumi_data_etag.txt")
     st = {"etag": '"aaa111"', "downloads": 0, "sent": []}
 
@@ -604,9 +604,9 @@ def bdata(tmp_path, monkeypatch):
 
 def test_bangumi_data_downloaded_and_etag_saved(bdata):
     path = main.update_bangumi_data()
-    assert path == main.DATA_DIR / "data.json" and json.loads(path.read_text(encoding="utf-8")) == BANGUMI_DATA
+    assert path == main.CACHE_DIR / "data.json" and json.loads(path.read_text(encoding="utf-8")) == BANGUMI_DATA
     assert main.BANGUMI_ETAG_FILE.read_text(encoding="utf-8") == '"aaa111"'
-    assert [p.name for p in main.DATA_DIR.iterdir()] == ["data.json"]                # no .part left
+    assert [p.name for p in main.CACHE_DIR.iterdir()] == ["data.json"]                # no .part left
 
 
 def test_bangumi_data_skipped_unless_etag_changed_or_file_missing(bdata):
@@ -616,7 +616,7 @@ def test_bangumi_data_skipped_unless_etag_changed_or_file_missing(bdata):
     bdata["etag"] = '"ccc222"'
     main.update_bangumi_data()
     assert bdata["downloads"] == 2 and main.BANGUMI_ETAG_FILE.read_text(encoding="utf-8") == '"ccc222"'
-    (main.DATA_DIR / "data.json").unlink()
+    (main.CACHE_DIR / "data.json").unlink()
     main.update_bangumi_data()
     assert bdata["downloads"] == 3 and bdata["sent"][-1] == ""                       # file gone: unconditional
 
@@ -645,7 +645,7 @@ def test_bad_download_keeps_the_old_file_and_etag(bdata, monkeypatch):
     path = main.update_bangumi_data()                    # warns, keeps using the old file
     assert json.loads(path.read_text(encoding="utf-8")) == BANGUMI_DATA
     assert main.BANGUMI_ETAG_FILE.read_text(encoding="utf-8") == '"aaa111"'          # retried next run
-    assert not (main.DATA_DIR / "data.json.part").exists()
+    assert not (main.CACHE_DIR / "data.json.part").exists()
 
 
 # --- helpers ---------------------------------------------------------------
@@ -671,7 +671,7 @@ def make_zip(path):
 
 @pytest.fixture
 def archive(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(main, "CACHE_DIR", tmp_path / "data")
     monkeypatch.setattr(main, "LATEST_FILE", tmp_path / "latest.json")
     state = {"remote": {"name": "dump-1.zip", "browser_download_url": "https://x/dump-1.zip",
                         "digest": "", "size": 1}, "downloads": 0}
@@ -687,7 +687,7 @@ def archive(tmp_path, monkeypatch):
 
 def test_download_extracts_only_what_is_needed_and_saves_latest(archive):
     main.update_data()
-    d = main.DATA_DIR
+    d = main.CACHE_DIR
     assert sorted(p.name for p in d.iterdir()) == sorted(main.NEEDED)          # no zip, no extras
     assert json.loads(main.LATEST_FILE.read_text(encoding="utf-8")) == archive["remote"]  # in the root
     assert (d / "subject.jsonlines").read_text(encoding="utf-8") == SUBJECTS     # archive is gone too
@@ -704,7 +704,7 @@ def test_skips_download_when_latest_is_unchanged_then_redownloads(archive):
 
 def test_redownloads_when_an_extracted_file_is_missing(archive):
     main.update_data()
-    (main.DATA_DIR / "character.jsonlines").unlink()
+    (main.CACHE_DIR / "character.jsonlines").unlink()
     main.update_data()
     assert archive["downloads"] == 2
 
@@ -730,7 +730,7 @@ def test_failed_download_leaves_no_archive_and_no_latest(archive, monkeypatch):
     monkeypatch.setattr(main, "download", broken)
     with pytest.raises(zipfile.BadZipFile):
         main.update_data()
-    assert not (main.DATA_DIR / "dump-2.zip").exists()
+    assert not (main.CACHE_DIR / "dump-2.zip").exists()
     assert not main.LATEST_FILE.exists()                 # so the next run downloads again
 
 

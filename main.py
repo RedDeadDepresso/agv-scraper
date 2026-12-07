@@ -4,10 +4,10 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
 
     python main.py
 
-1. Fetch the Archive's aux/latest.json. If it equals ./config/latest.json (and the extracted files
-   are in data/) nothing is downloaded; otherwise the release zip it points to
+1. Fetch the Archive's aux/latest.json. If it equals ./cache/latest.json (and the extracted files
+   are in cache/) nothing is downloaded; otherwise the release zip it points to
    (`browser_download_url`) is downloaded, checked against its sha256 digest, only the files
-   this script needs are extracted into data/, the zip is deleted and config/latest.json is saved
+   this script needs are extracted into cache/, the zip is deleted and cache/latest.json is saved
    in the project root.
 2. Subjects (subject.jsonlines): keep animation (type 2) and games (type 4) that carry one
    of TAGS ("visual novel", "japan", "jrpg"; Chinese spellings too), in `tags` or `meta_tags`.
@@ -29,19 +29,19 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
    the bangumi-data entry that has its Bangumi subject id (`sites`), or else the entry whose
    original title equals its Japanese title (compared with norm()); bangumi-data lists anime
    only, so this is done for animation subjects, not games. If that finds none,
-   the longest Latin-script alias of the subject is used. data/data.json is downloaded from BANGUMI_DATA_URL unless the server
-   confirms (HTTP 304) that its ETag still equals the one in config/bangumi_data_etag.txt; a missing file
+   the longest Latin-script alias of the subject is used. cache/data.json is downloaded from BANGUMI_DATA_URL unless the server
+   confirms (HTTP 304) that its ETag still equals the one in cache/bangumi_data_etag.txt; a missing file
    is always downloaded. The English title is also an alias of the series.
 6. English character names: a character with no English name gets the one of the MAL
    dataset's row whose `alternate_name` (Japanese) equals its Japanese name (compared with
    norm(), both orders of a two-part name); names shared by differently named rows are not
-   used. The Kaggle archive is downloaded into data/ only if data/mal_characters_detailed.csv
+   used. The Kaggle archive is downloaded into cache/ only if cache/mal_characters_detailed.csv
    is missing; only that csv is extracted and the archive is deleted.
 7. VTubers: the `vtuber` entries of the VTuber database (VTUBERS_URL, fetched, not saved) are
    appended after all the other characters, all in one series, "VTubers", with score 0 (the
    database has no popularity). Their names come from `name` (cn / jp / en and the rest,
    `extra` included). The birthday of a VTuber with an English name is found on Amatsukaze by
-   that name (norm(); the list is AMATSUKAZE_URL, saved in data/amatsukaze_vtubers.json and
+   that name (norm(); the list is AMATSUKAZE_URL, saved in cache/amatsukaze_vtubers.json and
    extended on the next run until the first saved VTuber).
 8. Write indices/agv.json (version 1) and, next to it, indices/agv_series.json (see below):
 
@@ -97,9 +97,9 @@ from agv_text import name_parts, norm
 from bgm_tv_wiki import try_parse
 
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / "data"                      # the extracted .jsonlines files
-LATEST_FILE = ROOT / "config" / "latest.json"           # the release the files in data/ come from
-BANGUMI_ETAG_FILE = ROOT / "config" / "bangumi_data_etag.txt"   # ETag of the data/data.json download
+CACHE_DIR = ROOT / "cache"                    # everything downloaded / saved between runs (git-ignored)
+LATEST_FILE = CACHE_DIR / "latest.json"           # the release the files in cache/ come from
+BANGUMI_ETAG_FILE = CACHE_DIR / "bangumi_data_etag.txt"   # ETag of the cache/data.json download
 OUTPUT = ROOT / "indices" / "agv.json"
 SERIES_OUTPUT = ROOT / "indices" / "agv_series.json"   # the same index without characters, gacha series merged in
 
@@ -111,25 +111,25 @@ VTUBERS_URL = "https://vdb.vtbs.moe/json/list.json"
 VTUBER_SERIES = "VTubers"
 VTUBER_TYPES = frozenset({"vtuber"})         # not "group" (agencies), "fan" or "misc"
 # Amatsukaze (https://amatsukaze.rl404.com) has the VTubers' birthdays; the VTuber database has none.
-# Its list is saved in data/ and only the VTubers newer than the first saved one are fetched.
+# Its list is saved in cache/ and only the VTubers newer than the first saved one are fetched.
 AMATSUKAZE_URL = "https://amatsukaze.rl404.com/api/vtubers"
 AMATSUKAZE_FILE = "amatsukaze_vtubers.json"
 AMATSUKAZE_LIMIT = 50                         # VTubers per page
 AMATSUKAZE_DELAY = 0.3                        # seconds between two pages
-# bangumi-data (https://github.com/bangumi-data/bangumi-data): English titles for the series
+# bangumi-data (https://github.com/bangumi-cache/bangumi-data): English titles for the series
 # Bangumi has none for. data.json is downloaded again when the repo's latest commit changes.
-BANGUMI_DATA_URL = "https://raw.githubusercontent.com/bangumi-data/bangumi-data/refs/heads/master/dist/data.json"
-BANGUMI_DATA_NAME = "data.json"              # in DATA_DIR
+BANGUMI_DATA_URL = "https://raw.githubusercontent.com/bangumi-cache/bangumi-cache/refs/heads/master/dist/data.json"
+BANGUMI_DATA_NAME = "data.json"              # in CACHE_DIR
 # The MyAnimeList catalog (https://github.com/personalaccount5-oss/mal-anime-data): a gzipped SQLite
 # database of every MAL anime. Its `english_title` is used for the series whose bangumi-data entry
-# lists a MAL id. Downloaded again only when its ETag differs from config/mal_catalog_etag.txt.
-MAL_CATALOG_URL = "https://github.com/personalaccount5-oss/mal-anime-data/raw/refs/heads/main/mal_catalog.db.gz"
-MAL_CATALOG_NAME = "mal_catalog.db"          # in DATA_DIR
-MAL_CATALOG_ETAG_FILE = ROOT / "config" / "mal_catalog_etag.txt"
+# lists a MAL id. Downloaded again only when its ETag differs from cache/mal_catalog_etag.txt.
+MAL_CATALOG_URL = "https://github.com/personalaccount5-oss/mal-anime-cache/raw/refs/heads/main/mal_catalog.db.gz"
+MAL_CATALOG_NAME = "mal_catalog.db"          # in CACHE_DIR
+MAL_CATALOG_ETAG_FILE = CACHE_DIR / "mal_catalog_etag.txt"
 MAL_SITES = frozenset({"mal"})               # `site` of the bangumi-data `sites` entry holding the MAL id
 # The Kaggle MyAnimeList characters dataset (https://www.kaggle.com/datasets/syahrulapriansyah2/anime-characters):
 # English names for the characters Bangumi has none for. `alternate_name` is the Japanese
-# name, `name` the English one ("Last, First"). Downloaded once; kept in DATA_DIR.
+# name, `name` the English one ("Last, First"). Downloaded once; kept in CACHE_DIR.
 MAL_URL = "https://www.kaggle.com/api/v1/datasets/download/syahrulapriansyah2/anime-characters"
 MAL_ARCHIVE = "anime-characters.zip"
 MAL_CSV = "mal_characters_detailed.csv"
@@ -303,17 +303,17 @@ def extract_needed(archive: Path, data_dir: Path, names: tuple[str, ...] = NEEDE
 
 
 def update_mal_dataset() -> Path:
-    """Make data/mal_characters_detailed.csv exist: download the Kaggle archive, extract only
+    """Make cache/mal_characters_detailed.csv exist: download the Kaggle archive, extract only
     the csv, delete the archive. Nothing is downloaded if the csv is already there."""
-    path = DATA_DIR / MAL_CSV
+    path = CACHE_DIR / MAL_CSV
     if path.exists():
         print(f"{MAL_CSV} already exists — skipping the download.")
         return path
-    archive = DATA_DIR / MAL_ARCHIVE
+    archive = CACHE_DIR / MAL_ARCHIVE
     print(f"Downloading the MyAnimeList characters dataset ({MAL_URL})...")
     try:
         download(MAL_URL, archive)
-        extract_needed(archive, DATA_DIR, (MAL_CSV,))
+        extract_needed(archive, CACHE_DIR, (MAL_CSV,))
     except Exception as e:
         sys.exit(f"Could not get {MAL_CSV} from {MAL_URL}: {e}")
     finally:
@@ -322,13 +322,13 @@ def update_mal_dataset() -> Path:
 
 
 def update_bangumi_data() -> Path:
-    """Make data/data.json the newest bangumi-data release and return its path.
+    """Make cache/data.json the newest bangumi-data release and return its path.
 
     The ETag of the downloaded file is kept in BANGUMI_ETAG_FILE and sent back as
     If-None-Match: the server answers 304 (nothing is downloaded) while the file is unchanged.
     The file is downloaded unconditionally when it is missing. If the check or the download
     fails, an existing file is used."""
-    path = DATA_DIR / BANGUMI_DATA_NAME
+    path = CACHE_DIR / BANGUMI_DATA_NAME
     try:
         try:
             saved = BANGUMI_ETAG_FILE.read_text(encoding="utf-8").strip() if path.exists() else ""
@@ -354,18 +354,18 @@ def update_bangumi_data() -> Path:
     except Exception as e:
         if not path.exists():
             sys.exit(f"Could not get bangumi-data ({BANGUMI_DATA_URL}): {e}")
-        print(f"Could not update bangumi-data ({e}) — using the data.json already in {DATA_DIR}.")
+        print(f"Could not update bangumi-data ({e}) — using the data.json already in {CACHE_DIR}.")
     return path
 
 
 def update_mal_catalog() -> Path | None:
-    """Make data/mal_catalog.db the newest MAL catalog and return its path, or None when there is
+    """Make cache/mal_catalog.db the newest MAL catalog and return its path, or None when there is
     none (the English titles of MAL are optional: the index is then built without them).
 
     Same ETag scheme as update_bangumi_data(). The gzip is decompressed into a .part file and
     opened as SQLite before it replaces the old database, so a bad download never overwrites a
-    good one. Any failure falls back to the database already in data/ (or to None)."""
-    path = DATA_DIR / MAL_CATALOG_NAME
+    good one. Any failure falls back to the database already in cache/ (or to None)."""
+    path = CACHE_DIR / MAL_CATALOG_NAME
     gz = path.with_name(path.name + ".gz.part")
     part = path.with_name(path.name + ".part")
     try:
@@ -393,7 +393,7 @@ def update_mal_catalog() -> Path | None:
         return path
     except Exception as e:
         if path.exists():
-            print(f"Could not update the MAL catalog ({e}) — using the one already in {DATA_DIR}.")
+            print(f"Could not update the MAL catalog ({e}) — using the one already in {CACHE_DIR}.")
             return path
         print(f"Could not get the MAL catalog ({MAL_CATALOG_URL}): {e} — no MAL titles.")
         return None
@@ -403,16 +403,16 @@ def update_mal_catalog() -> Path | None:
 
 
 def data_complete() -> bool:
-    return LATEST_FILE.exists() and all((DATA_DIR / n).exists() for n in NEEDED)
+    return LATEST_FILE.exists() and all((CACHE_DIR / n).exists() for n in NEEDED)
 
 
 def update_data() -> None:
-    """Make data/ hold the newest dump; download nothing if latest.json is unchanged."""
+    """Make cache/ hold the newest dump; download nothing if latest.json is unchanged."""
     try:
         remote = fetch_latest()
     except Exception as e:
         if data_complete():
-            print(f"Could not fetch latest.json ({e}) — using the data already in {DATA_DIR}.")
+            print(f"Could not fetch latest.json ({e}) — using the data already in {CACHE_DIR}.")
             return
         sys.exit(f"Could not fetch {LATEST_URL}: {e}")
 
@@ -425,13 +425,13 @@ def update_data() -> None:
         return
 
     print(f"Downloading {remote['name']} ({remote.get('size', 0) / 1e6:.0f} MB)...")
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    LATEST_FILE.unlink(missing_ok=True)            # data/ is inconsistent until we finish
-    archive = DATA_DIR / remote["name"]
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    LATEST_FILE.unlink(missing_ok=True)            # cache/ is inconsistent until we finish
+    archive = CACHE_DIR / remote["name"]
     try:
         download(remote["browser_download_url"], archive, remote.get("digest", ""))
         print("Extracting " + ", ".join(NEEDED) + "...")
-        extract_needed(archive, DATA_DIR)
+        extract_needed(archive, CACHE_DIR)
     finally:
         archive.unlink(missing_ok=True)
     LATEST_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -955,7 +955,7 @@ def main() -> None:
         vtubers = fetch_vtubers()
     except Exception as e:
         sys.exit(f"Could not fetch {VTUBERS_URL}: {e}")
-    birthdays = vtuber_birthdays(update_vtuber_birthdays(DATA_DIR / AMATSUKAZE_FILE))
+    birthdays = vtuber_birthdays(update_vtuber_birthdays(CACHE_DIR / AMATSUKAZE_FILE))
     update_data()
     s2t = opencc_s2t()
     if s2t is None:
@@ -969,7 +969,7 @@ def main() -> None:
         except Exception as e:                       # optional: fall back to bangumi-data / Bangumi
             print(f"Could not read the MAL catalog ({e}) — no MAL titles.")
     english_names = read_english_names(update_mal_dataset())
-    index = build_index(DATA_DIR, s2t, exclude, vtubers, english, english_names, birthdays, mal_english)
+    index = build_index(CACHE_DIR, s2t, exclude, vtubers, english, english_names, birthdays, mal_english)
     write_json(OUTPUT, index)
     write_json(SERIES_OUTPUT, build_series_index(index, gacha))
 
