@@ -31,8 +31,8 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    downloaded again only when its ETag differs from `cache/mal_catalog_etag.txt`). MAL's spelling replaces
    Bangumi's, which stays an alias; if the id or the MAL title is missing, or the catalog is unavailable,
    the next rule applies. Otherwise a series Bangumi has no English title for gets one from
-   [bangumi-data](https://github.com/bangumi-cache/bangumi-data): the entry of its
-   [`dist/data.json`](https://raw.githubusercontent.com/bangumi-cache/bangumi-cache/refs/heads/master/dist/data.json)
+   [bangumi-data](https://github.com/bangumi-data/bangumi-data): the entry of its
+   [`dist/data.json`](https://raw.githubusercontent.com/bangumi-data/bangumi-data/refs/heads/master/dist/data.json)
    that lists the series' Bangumi subject id (`sites`), or else the one whose original title
    equals the series' Japanese title. bangumi-data only lists anime, so games are left out of this step. `cache/data.json` is downloaded again
    only when its ETag differs from the one saved in `cache/bangumi_data_etag.txt`

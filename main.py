@@ -116,14 +116,14 @@ AMATSUKAZE_URL = "https://amatsukaze.rl404.com/api/vtubers"
 AMATSUKAZE_FILE = "amatsukaze_vtubers.json"
 AMATSUKAZE_LIMIT = 50                         # VTubers per page
 AMATSUKAZE_DELAY = 0.3                        # seconds between two pages
-# bangumi-data (https://github.com/bangumi-cache/bangumi-data): English titles for the series
+# bangumi-data (https://github.com/bangumi-data/bangumi-data): English titles for the series
 # Bangumi has none for. data.json is downloaded again when the repo's latest commit changes.
-BANGUMI_DATA_URL = "https://raw.githubusercontent.com/bangumi-cache/bangumi-cache/refs/heads/master/dist/data.json"
+BANGUMI_DATA_URL = "https://raw.githubusercontent.com/bangumi-data/bangumi-data/refs/heads/master/dist/data.json"
 BANGUMI_DATA_NAME = "data.json"              # in CACHE_DIR
 # The MyAnimeList catalog (https://github.com/personalaccount5-oss/mal-anime-data): a gzipped SQLite
 # database of every MAL anime. Its `english_title` is used for the series whose bangumi-data entry
 # lists a MAL id. Downloaded again only when its ETag differs from cache/mal_catalog_etag.txt.
-MAL_CATALOG_URL = "https://github.com/personalaccount5-oss/mal-anime-cache/raw/refs/heads/main/mal_catalog.db.gz"
+MAL_CATALOG_URL = "https://github.com/personalaccount5-oss/mal-anime-data/raw/refs/heads/main/mal_catalog.db.gz"
 MAL_CATALOG_NAME = "mal_catalog.db"          # in CACHE_DIR
 MAL_CATALOG_ETAG_FILE = CACHE_DIR / "mal_catalog_etag.txt"
 MAL_SITES = frozenset({"mal"})               # `site` of the bangumi-data `sites` entry holding the MAL id
