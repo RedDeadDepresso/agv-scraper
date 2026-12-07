@@ -1,7 +1,9 @@
 """main.py on a tiny fake Archive (the real dump is hundreds of MB)."""
 
 import hashlib
+import gzip
 import json
+import sqlite3
 import zipfile
 
 import pytest
@@ -368,6 +370,117 @@ def test_a_game_does_not_take_the_english_title_of_its_anime(tmp_path):
 
 def test_nothing_changes_without_bangumi_data(jp_data):
     assert [s[0] for s in main.build_index(jp_data, None)["series"]] == ["", "Has English", "", "", ""]
+
+
+
+# --- English titles from the MAL catalog (mal-anime-data) ------------------------
+
+MAL_ITEMS = [
+    {"title": "x", "sites": [{"site": "bangumi", "id": "50"}, {"site": "mal", "id": "9756"}]},
+    {"title": "y", "sites": [{"site": "bangumi", "id": "51"}, {"site": "mal", "id": "111"}]},   # MAL has no title
+    {"title": "z", "sites": [{"site": "bangumi", "id": "52"}]},                                  # no MAL id
+    {"title": "w", "sites": [{"site": "mal", "id": "5"}]},                                       # no Bangumi id
+    {"nonsense": True}, "junk",
+]
+
+
+def make_mal_db(path, rows):
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE anime_catalog (mal_id INTEGER PRIMARY KEY, title TEXT NOT NULL, english_title TEXT)")
+    db.executemany("INSERT INTO anime_catalog VALUES (?, ?, ?)", rows)
+    db.commit()
+    db.close()
+    return path
+
+
+def test_mal_ids():
+    assert main.mal_ids(MAL_ITEMS) == {50: 9756, 51: 111}
+
+
+def test_read_mal_titles_skips_missing_english_titles(tmp_path):
+    db = make_mal_db(tmp_path / "m.db", [(9756, "Mahou Shoujo Madoka Magica", "Puella Magi Madoka Magica"),
+                                         (111, "No English", None), (112, "Blank", "  ")])
+    assert main.read_mal_titles(db) == {9756: "Puella Magi Madoka Magica"}
+
+
+def test_mal_title_beats_bangumi_and_bangumi_data(jp_data):
+    mal = main.mal_english_titles(main.mal_ids(MAL_ITEMS), {9756: "Puella Magi Madoka Magica"})
+    assert mal == {50: "Puella Magi Madoka Magica"}
+    idx = main.build_index(jp_data, None, english=main.english_titles(BANGUMI_DATA["items"]), mal_english=mal)
+    en = {s[1]: s[0] for s in idx["series"]}
+    assert en["魔法少女まどか☆マギカ"] == "Puella Magi Madoka Magica"
+    assert en["英語あり"] == "Has English"                    # not in MAL: current behaviour
+    assert en["ID違いのタイトル"] == "Found By Id"             # not in MAL: bangumi-data fallback
+    assert en["名前のない作品"] == ""
+
+
+def test_mal_title_replaces_the_bangumi_one_but_keeps_it_as_an_alias(jp_data):
+    idx = main.build_index(jp_data, None, mal_english={51: "MAL Title"})
+    i = next(i for i, s in enumerate(idx["series"]) if s[1] == "英語あり")
+    assert idx["series"][i][0] == "MAL Title"
+    assert idx["aliases"][norm("MAL Title")] == i and idx["aliases"][norm("Has English")] == i
+
+
+def test_a_game_does_not_take_a_mal_title(tmp_path):
+    tag = [{"name": "JRPG", "count": 1}]
+    (tmp_path / "subject.jsonlines").write_text(jl(
+        {"id": 8000, "type": 4, "name": "ペルソナ4", "tags": tag, "infobox": ""}), encoding="utf-8")
+    (tmp_path / "subject-characters.jsonlines").write_text(jl({"character_id": 1, "subject_id": 8000}), encoding="utf-8")
+    (tmp_path / "character.jsonlines").write_text(jl({"id": 1, "name": "A", "infobox": ""}), encoding="utf-8")
+    assert main.build_index(tmp_path, None, mal_english={8000: "Anime Title"})["series"][0][0] == ""
+
+
+@pytest.fixture
+def mal_catalog(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(main, "MAL_CATALOG_ETAG_FILE", tmp_path / "mal_catalog_etag.txt")
+    src = make_mal_db(tmp_path / "src.db", [(1, "Cowboy Bebop", "Cowboy Bebop")])
+    st = {"etag": '"m1"', "downloads": 0, "sent": [], "body": gzip.compress(src.read_bytes())}
+
+    def fake_download(url, dest, etag=""):
+        assert url == main.MAL_CATALOG_URL
+        st["sent"].append(etag)
+        if st["etag"] is None:
+            raise OSError("offline")
+        if etag and etag == st["etag"]:
+            return None
+        st["downloads"] += 1
+        dest.write_bytes(st["body"])
+        return st["etag"]
+
+    monkeypatch.setattr(main, "download_if_changed", fake_download)
+    return st
+
+
+def test_mal_catalog_downloaded_decompressed_and_etag_saved(mal_catalog):
+    path = main.update_mal_catalog()
+    assert path == main.DATA_DIR / "mal_catalog.db" and main.read_mal_titles(path) == {1: "Cowboy Bebop"}
+    assert main.MAL_CATALOG_ETAG_FILE.read_text(encoding="utf-8") == '"m1"'
+    assert [p.name for p in main.DATA_DIR.iterdir()] == ["mal_catalog.db"]          # no .part left
+
+
+def test_mal_catalog_skipped_while_the_etag_is_unchanged(mal_catalog):
+    main.update_mal_catalog()
+    main.update_mal_catalog()
+    assert mal_catalog["downloads"] == 1 and mal_catalog["sent"][-1] == '"m1"'
+
+
+def test_mal_catalog_offline_uses_the_existing_file_or_none(mal_catalog):
+    mal_catalog["etag"] = None
+    assert main.update_mal_catalog() is None                                        # nothing to fall back on
+    mal_catalog["etag"] = '"m1"'
+    main.update_mal_catalog()
+    mal_catalog["etag"] = None
+    assert main.update_mal_catalog() == main.DATA_DIR / "mal_catalog.db"
+
+
+def test_a_bad_mal_catalog_download_keeps_the_old_one(mal_catalog):
+    main.update_mal_catalog()
+    mal_catalog["etag"], mal_catalog["body"] = '"m2"', gzip.compress(b"not sqlite")
+    path = main.update_mal_catalog()                                                # warns, keeps the old file
+    assert main.read_mal_titles(path) == {1: "Cowboy Bebop"}
+    assert main.MAL_CATALOG_ETAG_FILE.read_text(encoding="utf-8") == '"m1"'        # retried next run
+    assert sorted(p.name for p in main.DATA_DIR.iterdir()) == ["mal_catalog.db"]
 
 
 # --- English character names from the MAL dataset --------------------------

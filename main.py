@@ -21,7 +21,11 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
 4. Series titles and characters' names are read from the dump fields and the wiki infobox
    (parsed with the bgm-tv-wiki package, see common/wiki_template.yml for the keys) in English, Japanese,
    Simplified and Traditional Chinese, together with every alias.
-5. English titles: a series with no English title (Bangumi often has none) gets the one of
+5. English titles: an anime whose bangumi-data entry lists a MyAnimeList id (`sites`, "mal") gets
+   the `english_title` of that anime in the mal-anime-data catalog (MAL_CATALOG_URL, a gzipped SQLite
+   database, downloaded again only when its ETag changed); MAL's spelling replaces Bangumi's, which
+   stays an alias. If there is no such id / title / catalog, the rest of this step applies: a
+   series with no English title (Bangumi often has none) gets the one of
    the bangumi-data entry that has its Bangumi subject id (`sites`), or else the entry whose
    original title equals its Japanese title (compared with norm()); bangumi-data lists anime
    only, so this is done for animation subjects, not games. If that finds none,
@@ -71,11 +75,14 @@ KKAFIO falls back to another language. "zh_tw" comes from the Simplified text th
 
 from __future__ import annotations
 
-import hashlib
 import csv
+import gzip
+import hashlib
 import json
 import os
 import re
+import shutil
+import sqlite3
 import sys
 import time
 import unicodedata
@@ -113,6 +120,13 @@ AMATSUKAZE_DELAY = 0.3                        # seconds between two pages
 # Bangumi has none for. data.json is downloaded again when the repo's latest commit changes.
 BANGUMI_DATA_URL = "https://raw.githubusercontent.com/bangumi-data/bangumi-data/refs/heads/master/dist/data.json"
 BANGUMI_DATA_NAME = "data.json"              # in DATA_DIR
+# The MyAnimeList catalog (https://github.com/personalaccount5-oss/mal-anime-data): a gzipped SQLite
+# database of every MAL anime. Its `english_title` is used for the series whose bangumi-data entry
+# lists a MAL id. Downloaded again only when its ETag differs from config/mal_catalog_etag.txt.
+MAL_CATALOG_URL = "https://github.com/personalaccount5-oss/mal-anime-data/raw/refs/heads/main/mal_catalog.db.gz"
+MAL_CATALOG_NAME = "mal_catalog.db"          # in DATA_DIR
+MAL_CATALOG_ETAG_FILE = ROOT / "config" / "mal_catalog_etag.txt"
+MAL_SITES = frozenset({"mal"})               # `site` of the bangumi-data `sites` entry holding the MAL id
 # The Kaggle MyAnimeList characters dataset (https://www.kaggle.com/datasets/syahrulapriansyah2/anime-characters):
 # English names for the characters Bangumi has none for. `alternate_name` is the Japanese
 # name, `name` the English one ("Last, First"). Downloaded once; kept in DATA_DIR.
@@ -342,6 +356,50 @@ def update_bangumi_data() -> Path:
             sys.exit(f"Could not get bangumi-data ({BANGUMI_DATA_URL}): {e}")
         print(f"Could not update bangumi-data ({e}) — using the data.json already in {DATA_DIR}.")
     return path
+
+
+def update_mal_catalog() -> Path | None:
+    """Make data/mal_catalog.db the newest MAL catalog and return its path, or None when there is
+    none (the English titles of MAL are optional: the index is then built without them).
+
+    Same ETag scheme as update_bangumi_data(). The gzip is decompressed into a .part file and
+    opened as SQLite before it replaces the old database, so a bad download never overwrites a
+    good one. Any failure falls back to the database already in data/ (or to None)."""
+    path = DATA_DIR / MAL_CATALOG_NAME
+    gz = path.with_name(path.name + ".gz.part")
+    part = path.with_name(path.name + ".part")
+    try:
+        try:
+            saved = MAL_CATALOG_ETAG_FILE.read_text(encoding="utf-8").strip() if path.exists() else ""
+        except OSError:
+            saved = ""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        etag = download_if_changed(MAL_CATALOG_URL, gz, saved)
+        if etag is None:
+            print("The MAL catalog is up to date — skipping the download.")
+            return path
+        with gzip.open(gz, "rb") as src, part.open("wb") as dst:
+            shutil.copyfileobj(src, dst)
+        with sqlite3.connect(part) as db:                         # reject a truncated / wrong file
+            db.execute("SELECT mal_id, english_title FROM anime_catalog LIMIT 1").fetchall()
+        db.close()
+        os.replace(part, path)
+        print("Downloaded the new MAL catalog.")
+        if etag:
+            MAL_CATALOG_ETAG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            MAL_CATALOG_ETAG_FILE.write_text(etag, encoding="utf-8")
+        else:
+            MAL_CATALOG_ETAG_FILE.unlink(missing_ok=True)         # no ETag: download again next time
+        return path
+    except Exception as e:
+        if path.exists():
+            print(f"Could not update the MAL catalog ({e}) — using the one already in {DATA_DIR}.")
+            return path
+        print(f"Could not get the MAL catalog ({MAL_CATALOG_URL}): {e} — no MAL titles.")
+        return None
+    finally:
+        gz.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
 
 
 def data_complete() -> bool:
@@ -587,6 +645,41 @@ def english_titles(items: list[dict]) -> tuple[dict[int, str], dict[str, str]]:
     return by_id, by_title
 
 
+def mal_ids(items: list[dict]) -> dict[int, int]:
+    """Bangumi subject id -> MyAnimeList id, from the `sites` of bangumi-data's `items`
+    ({"site": "bangumi", "id": "123"}, {"site": "mal", "id": "456"}). The first MAL id of an
+    entry and the first entry for a Bangumi id win."""
+    out: dict[int, int] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        sites = [s for s in item.get("sites") or () if isinstance(s, dict)]
+        mal = next((m for s in sites if s.get("site") in MAL_SITES and (m := _int(s.get("id")))), 0)
+        if not mal:
+            continue
+        for s in sites:
+            if s.get("site") == "bangumi" and (sid := _int(s.get("id"))):
+                out.setdefault(sid, mal)
+    return out
+
+
+def read_mal_titles(path: Path) -> dict[int, str]:
+    """MAL id -> `english_title`, from the mal-anime-data SQLite database (entries without one
+    are left out)."""
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        return {int(i): t.strip() for i, t in db.execute(
+            "SELECT mal_id, english_title FROM anime_catalog WHERE english_title IS NOT NULL")
+            if isinstance(t, str) and t.strip()}
+    finally:
+        db.close()
+
+
+def mal_english_titles(ids: dict[int, int], titles: dict[int, str]) -> dict[int, str]:
+    """Bangumi subject id -> the English title MAL has for it (`ids`: Bangumi id -> MAL id)."""
+    return {sid: titles[mal] for sid, mal in ids.items() if mal in titles}
+
+
 def read_english_names(path: Path) -> dict[str, str]:
     """norm(Japanese name) -> English name, from the Kaggle csv (`alternate_name`, `name`).
     A Japanese name shared by characters with different English names is left out: without
@@ -736,7 +829,8 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
                 exclude: frozenset[int] = frozenset(), vtubers: list[dict] = (),
                 english: tuple[dict[int, str], dict[str, str]] | None = None,
                 english_names: dict[str, str] | None = None,
-                birthdays: dict[str, tuple[int, int]] | None = None) -> dict:
+                birthdays: dict[str, tuple[int, int]] | None = None,
+                mal_english: dict[int, str] | None = None) -> dict:
     subjects = select_subjects(data_dir / SUBJECTS, exclude)
     print(f"subjects (anime / games with a matching tag): {len(subjects)}")
     char_subject = first_subject_per_character(data_dir / LINKS, subjects)
@@ -751,9 +845,17 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
     series_idx = {sid: i for i, sid in enumerate(sorted(set(char_subject.values())))}
     series: list[list[str]] = [[]] * len(series_idx)
     aliases: dict[str, int] = {}
-    english_by = [0, 0, 0]                           # English titles found by id / by title / from an alias
+    english_by = [0, 0, 0, 0]                        # English titles found by id / by title / from an alias / from MAL
     for sid, i in series_idx.items():                # ascending id: the oldest work keeps a clash
         titles, every = subject_titles(subjects[sid], s2t)
+        if mal_english and _int(subjects[sid].get("type")) == ANIME and (en := mal_english.get(sid)):
+            # MyAnimeList's English title wins over Bangumi's (spellings differ). Anime only, like
+            # bangumi-data. Bangumi's own English title stays an alias of the series.
+            english_by[3] += 1
+            if titles[0] and titles[0] != en:
+                every.append(titles[0])
+            titles[0] = en
+            every.append(en)
         if english and not titles[0] and _int(subjects[sid].get("type")) == ANIME:
             # Bangumi has no English title: ask bangumi-data. Anime only: a game must not take the
             # title of its anime adaptation, which often has the same Japanese title.
@@ -799,6 +901,8 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
                 if not names.get(f) or names[f][-1] != ci:
                     names.setdefault(f, []).append(ci)
 
+    if mal_english is not None:
+        print(f"English series titles from MyAnimeList: {english_by[3]}")
     if english is not None:
         print(f"English series titles from bangumi-data: {english_by[0]} by subject id, "
               f"{english_by[1]} by Japanese title, {english_by[2]} from a Latin alias, "
@@ -856,9 +960,16 @@ def main() -> None:
     s2t = opencc_s2t()
     if s2t is None:
         print("OpenCC is not installed: the index will have no Traditional Chinese (pip install OpenCC).")
-    english = english_titles(json.loads(update_bangumi_data().read_text(encoding="utf-8")).get("items", []))
+    items = json.loads(update_bangumi_data().read_text(encoding="utf-8")).get("items", [])
+    english = english_titles(items)
+    mal_english = None
+    if (mal_db := update_mal_catalog()) is not None:
+        try:
+            mal_english = mal_english_titles(mal_ids(items), read_mal_titles(mal_db))
+        except Exception as e:                       # optional: fall back to bangumi-data / Bangumi
+            print(f"Could not read the MAL catalog ({e}) — no MAL titles.")
     english_names = read_english_names(update_mal_dataset())
-    index = build_index(DATA_DIR, s2t, exclude, vtubers, english, english_names, birthdays)
+    index = build_index(DATA_DIR, s2t, exclude, vtubers, english, english_names, birthdays, mal_english)
     write_json(OUTPUT, index)
     write_json(SERIES_OUTPUT, build_series_index(index, gacha))
 

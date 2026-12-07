@@ -25,7 +25,12 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    subject's `date`, then the lowest id), so a game wins over its anime adaptation;
 4. reads the Japanese, Chinese and English names and aliases of the series and the characters
    (wiki infoboxes are parsed with [`bgm-tv-wiki`](https://pypi.org/project/bgm-tv-wiki/)).
-   A series Bangumi has no English title for gets one from
+   An anime whose bangumi-data entry lists a MyAnimeList id (`sites`, `mal`) gets the `english_title`
+   of that anime from the [mal-anime-data](https://github.com/personalaccount5-oss/mal-anime-data)
+   catalog (`mal_catalog.db.gz`, an SQLite database of every MAL anime, saved as `data/mal_catalog.db`;
+   downloaded again only when its ETag differs from `config/mal_catalog_etag.txt`). MAL's spelling replaces
+   Bangumi's, which stays an alias; if the id or the MAL title is missing, or the catalog is unavailable,
+   the next rule applies. Otherwise a series Bangumi has no English title for gets one from
    [bangumi-data](https://github.com/bangumi-data/bangumi-data): the entry of its
    [`dist/data.json`](https://raw.githubusercontent.com/bangumi-data/bangumi-data/refs/heads/master/dist/data.json)
    that lists the series' Bangumi subject id (`sites`), or else the one whose original title
