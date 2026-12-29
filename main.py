@@ -37,13 +37,17 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
    norm(), both orders of a two-part name); names shared by differently named rows are not
    used. The Kaggle archive is downloaded into cache/ only if cache/mal_characters_detailed.csv
    is missing; only that csv is extracted and the archive is deleted.
-7. VTubers: the `vtuber` entries of the VTuber database (VTUBERS_URL, fetched, not saved) are
+7. Hair colours and the remaining English names come from the Anime Characters Database dump
+   (characters.sql.gz, see acdb.py; cached in cache/, downloaded again only when it changed). A
+   character with a Japanese name and still no English one gets the dump's, after the MAL dataset.
+   Both are skipped when the dump is unavailable.
+8. VTubers: the `vtuber` entries of the VTuber database (VTUBERS_URL, fetched, not saved) are
    appended after all the other characters, all in one series, "VTubers", with score 0 (the
    database has no popularity). Their names come from `name` (cn / jp / en and the rest,
    `extra` included). The birthday of a VTuber with an English name is found on Amatsukaze by
    that name (norm(); the list is AMATSUKAZE_URL, saved in cache/amatsukaze_vtubers.json and
    extended on the next run until the first saved VTuber).
-8. Write indices/agv.json (version 1) and, next to it, indices/agv_series.json (see below):
+9. Write indices/agv.json (version 1) and, next to it, indices/agv_series.json (see below):
 
   {
     "version": 1,
@@ -51,11 +55,14 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
     "series":  [["Fate/stay night", "Fate/stay night", "命运/停留之夜", "命運/停留之夜"], ...],
     "aliases": {"<norm title>": <series idx>, ...},      # every title and alias -> series
     "chars":   [[["Tohsaka, Rin", "遠坂, 凛", "远坂, 凛", "遠坂, 凛"], [series idx], collects, 2, 3], ...],
-    "names":   {"<norm name form>": [<chars idx>, ...]}  # every name and alias, both orders
+    "names":   {"<norm name form>": [<chars idx>, ...]}, # every name and alias, both orders
+    "hair":    {"<chars idx>": "brown", ...}             # only the characters with a known colour
   }
 
-indices/agv_series.json is the same file without `chars` and `names` (the latter only points
-into `chars`): {"version", "langs", "series", "scores", "aliases"}. `scores` has one number per
+A hair colour is one of acdb.HAIR_COLORS.
+
+indices/agv_series.json is the same file without `chars`, `names` and `hair` (the latter two
+only point into `chars`): {"version", "langs", "series", "scores", "aliases"}. `scores` has one number per
 series, its popularity (the summed score of its characters; a gacha game, whose characters are not
 in the index, gets the highest of all). The games of series.json (SERIES_URL) are
 merged into it: each is appended after the Bangumi series (and the VTubers' one), so the indices of
@@ -93,6 +100,7 @@ import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import acdb
 from agv_text import name_parts, norm
 from bgm_tv_wiki import try_parse
 
@@ -783,6 +791,33 @@ def vtuber_names(rec: dict, s2t: Callable[[str], str] | None) -> tuple[list[str]
 # Index
 # ---------------------------------------------------------------------------
 
+def apply_acdb(index: dict, data: acdb.Acdb) -> None:
+    """Add `hair` to `index` and give the characters that have a Japanese name but no English one
+    the name the ACDB dump has for them (also added to `names`)."""
+    chars, names = index["chars"], index["names"]
+    en, ja = index["langs"].index("en_us"), index["langs"].index("ja_jp")
+    aliases: dict[int, list[str]] = {}
+    for key, ids in names.items():
+        for ci in ids:
+            aliases.setdefault(ci, []).append(key)
+    matches = data.match([acdb.Query(c[0][ja], c[0][en], tuple(c[1]), tuple(aliases.get(ci, ())))
+                          for ci, c in enumerate(chars)])
+    hair: dict[str, str] = {}
+    added = 0
+    for ci, (entry, match) in enumerate(zip(chars, matches)):
+        if match.hair:
+            hair[str(ci)] = match.hair
+        if match.english and not entry[0][en] and entry[0][ja]:
+            entry[0][en] = match.english
+            added += 1
+            for form in name_forms(match.english):
+                if ci not in names.get(form, ()):
+                    names.setdefault(form, []).append(ci)
+    index["hair"] = hair
+    print(f"ACDB: hair colour for {len(hair)} characters, {added} English names added, "
+          f"{sum(1 for c in chars if not c[0][en])} characters still without one")
+
+
 def build_series_index(index: dict, gacha: list) -> dict:
     """`index` without `chars` / `names`, with the games of series.json (`gacha`) appended to
     `series` and their names added to `aliases` (a game wins a clash with an existing alias).
@@ -830,7 +865,8 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
                 english: tuple[dict[int, str], dict[str, str]] | None = None,
                 english_names: dict[str, str] | None = None,
                 birthdays: dict[str, tuple[int, int]] | None = None,
-                mal_english: dict[int, str] | None = None) -> dict:
+                mal_english: dict[int, str] | None = None,
+                acdb_data: acdb.Acdb | None = None) -> dict:
     subjects = select_subjects(data_dir / SUBJECTS, exclude)
     print(f"subjects (anime / games with a matching tag): {len(subjects)}")
     char_subject = first_subject_per_character(data_dir / LINKS, subjects)
@@ -935,8 +971,11 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
         print(f"VTubers: {count}")
 
     print(f"series: {len(series)}  aliases: {len(aliases)}  characters: {len(chars)}  name keys: {len(names)}")
-    return {"version": 1, "langs": langs, "series": series, "aliases": aliases,
-            "chars": chars, "names": names}
+    index = {"version": 1, "langs": langs, "series": series, "aliases": aliases,
+             "chars": chars, "names": names}
+    if acdb_data is not None:
+        apply_acdb(index, acdb_data)
+    return index
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -969,7 +1008,10 @@ def main() -> None:
         except Exception as e:                       # optional: fall back to bangumi-data / Bangumi
             print(f"Could not read the MAL catalog ({e}) — no MAL titles.")
     english_names = read_english_names(update_mal_dataset())
-    index = build_index(CACHE_DIR, s2t, exclude, vtubers, english, english_names, birthdays, mal_english)
+    acdb_path = acdb.update(CACHE_DIR)
+    acdb_data = acdb.load(acdb_path) if acdb_path else None
+    index = build_index(CACHE_DIR, s2t, exclude, vtubers, english, english_names, birthdays, mal_english,
+                        acdb_data)
     write_json(OUTPUT, index)
     write_json(SERIES_OUTPUT, build_series_index(index, gacha))
 

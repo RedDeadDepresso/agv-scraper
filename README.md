@@ -43,7 +43,14 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    `name` ("Last, First"). Japanese names that several rows share with different English names are
    not used. The archive is downloaded only if `cache/mal_characters_detailed.csv` is missing; only
    that csv is extracted and the archive is deleted;
-6. appends the VTubers: the `vtuber` entries of the
+6. downloads the [Anime Characters Database](https://www.animecharactersdatabase.com) dump
+   ([`characters.sql.gz`](https://www.animecharactersdatabase.com/hosted/characters.sql.gz), kept in `cache/`;
+   the request is conditional on its ETag / Last-Modified, so an unchanged file is not downloaded
+   again) and takes from it each character's hair colour, and an English name for those still without
+   one (looked up by the Japanese name). The dump has no series names, so its numeric `publisher`
+   (the source work) is linked to a series by the characters they share, which tells namesakes apart;
+   see `acdb.py`. Without the dump the index is built without these;
+7. appends the VTubers: the `vtuber` entries of the
    [VTuber database](https://vdb.vtbs.moe/json/list.json) (fetched every run, not saved; `group`,
    `fan` and `misc` entries are skipped) come after all the other characters, all in one series,
    `VTubers`, with score 0 because the database has no popularity. The database has no birthdays
@@ -51,7 +58,7 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    `id`, `name` and `birthday` of every VTuber, newest debut first). The first run fetches the whole
    list, later runs only the pages up to the first VTuber already saved. A VTuber with an English
    name gets the birthday of the Amatsukaze VTuber with the same `name` (compared with `norm()`);
-7. writes `indices/agv.json` and `indices/agv_series.json` (see below); a character whose Bangumi infobox has a readable birthday (`生日`,
+8. writes `indices/agv.json` and `indices/agv_series.json` (see below); a character whose Bangumi infobox has a readable birthday (`生日`,
    e.g. `9月28日`, `9/28` or `2000-09-28`; the year is ignored) gets its month and day appended to its entry.
 
 The format is described at the top of `main.py`.
@@ -59,7 +66,7 @@ The format is described at the top of `main.py`.
 ## Series-only index
 
 `indices/agv_series.json` is the same index without `chars` and `names`
-(`{"version", "langs", "series", "scores", "aliases"}`). `scores` has one number per series, its popularity: the summed score of its characters. A gacha game has no characters in the index, so it gets the highest score of all. The gacha games of the fetched `config/series.json`
+(`{"version", "langs", "series", "scores", "aliases"}`; no `hair` either). `scores` has one number per series, its popularity: the summed score of its characters. A gacha game has no characters in the index, so it gets the highest score of all. The gacha games of the fetched `config/series.json`
 are merged into it: each is appended after the Bangumi series (the indices of the others do not
 change), its titles fill the languages of `langs`, and its `game`, titles and `aliases` become
 `aliases` keys. If a name clashes with a Bangumi series, the gacha game wins.
@@ -83,6 +90,8 @@ The file is served at:
 * `"version"`: KKAFIO only accepts `"version": 1` (`INDEX_VERSION` in `kkafio/cards/agv_index.py`).
 * `agv_text.py`: `norm()` / `name_parts()` produce the lookup keys and must stay identical to
   `kkafio/cards/agv_text.py`.
+
+* `acdb.py` is identical to gacha-scraper's `scripts/acdb.py`.
 
 ## Tests
 

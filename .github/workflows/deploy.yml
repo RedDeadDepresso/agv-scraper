@@ -9,6 +9,7 @@ on:
     paths:
       - main.py
       - agv_text.py
+      - acdb.py
       - requirements.txt
       - .github/workflows/deploy.yml
 
@@ -39,7 +40,7 @@ jobs:
       - run: pytest -q
 
       # cache/ holds the Archive dump, bangumi-data, the MAL catalog, the Kaggle csv, the
-      # Amatsukaze list and their ETags: restoring it makes the script skip every download
+      # ACDB dump, the Amatsukaze list and their ETags: restoring it makes the script skip every download
       # that is unchanged. A new entry is saved after each run (the key ends with the run id).
       - name: Restore cache/
         uses: actions/cache@v4
