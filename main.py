@@ -11,13 +11,15 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
    in the project root.
 2. Subjects (subject.jsonlines): keep animation (type 2) and games (type 4) that carry one
    of TAGS ("visual novel", "japan", "jrpg"; Chinese spellings too), in `tags` or `meta_tags`.
-   Subjects that appear in series.json (SERIES_URL, fetched, not saved) are left out: those
-   whose id is the `bangumi_id` of a game there.
+   The games of series.json (SERIES_URL, fetched, not saved) are kept whatever their tags.
 3. Characters (subject-characters.jsonlines): keep the links to those subjects. A character
    linked to several of them keeps only the earliest released one (the subject's `date`; the
    lowest subject id on a tie or without a date): the original work, not a sequel or an
    adaptation. Links of `type` 3 (客串, a guest / collab appearance) do not count while the
    character has another link (all of them are used if every link is a guest one). The kept subjects are the series of the index.
+   The gacha characters (GACHA_IDS_URL, the gacha-scraper's Bangumi character ids, fetched, not
+   saved) are left out, so only the other characters of a gacha game (NPCs, ...) are indexed.
+   The series of a gacha game takes its titles and aliases from series.json.
 4. Series titles and characters' names are read from the dump fields and the wiki infobox
    (parsed with the bgm-tv-wiki package, see common/wiki_template.yml for the keys) in English, Japanese,
    Simplified and Traditional Chinese, together with every alias.
@@ -63,12 +65,13 @@ A hair colour is one of acdb.HAIR_COLORS.
 
 indices/agv_series.json is the same file without `chars`, `names` and `hair` (the latter two
 only point into `chars`): {"version", "langs", "series", "scores", "aliases"}. `scores` has one number per
-series, its popularity (the summed score of its characters; a gacha game, whose characters are not
-in the index, gets the highest of all). The games of series.json (SERIES_URL) are
-merged into it: each is appended after the Bangumi series (and the VTubers' one), so the indices of
-the other series do not change. Its titles fill the languages of `langs` ("" when it has none; the
-extra ones such as ko_kr are not kept) and its `game`, every title and every alias are added to
-`aliases`; on a clash with a Bangumi series the game wins.
+series, its popularity (the summed score of its characters; a gacha game, whose playable
+characters are not in the index, gets the highest of all). The games of series.json (SERIES_URL)
+are merged into it: one that already is a series of agv.json keeps its index, the others are
+appended after the Bangumi series (and the VTubers' one), so the indices of the other series do
+not change. Their titles fill the languages of `langs` ("" when it has none; the extra ones
+such as ko_kr are not kept) and `game`, every title and every alias are added to `aliases`;
+on a clash with a Bangumi series the game wins.
 
 A character's birthday (the infobox `生日`, see parse_birthday) is the month and day appended to
 its entry, as in the example ("遠坂, 凛" was born on 3 February); characters without one (or
@@ -112,8 +115,10 @@ OUTPUT = ROOT / "indices" / "agv.json"
 SERIES_OUTPUT = ROOT / "indices" / "agv_series.json"   # the same index without characters, gacha series merged in
 
 LATEST_URL = "https://raw.githubusercontent.com/bangumi/Archive/refs/heads/master/aux/latest.json"
-# The gacha games the other scraper covers; the subjects with their `bangumi_id` are left out.
+# The gacha games the other scraper covers; the series of their `bangumi_id` take their titles.
 SERIES_URL = "https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/config/series.json"
+# The Bangumi character ids of the gacha characters; these characters are left out.
+GACHA_IDS_URL = "https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/data/bangumi_ids.json"
 # The VTuber database (https://github.com/dd-center/vdb); its `vtuber` entries are added last.
 VTUBERS_URL = "https://vdb.vtbs.moe/json/list.json"
 VTUBER_SERIES = "VTubers"
@@ -179,6 +184,14 @@ def fetch_latest() -> dict:
 def fetch_series() -> list:
     """The gacha-scraper's config/series.json (not saved)."""
     return fetch_json(SERIES_URL)
+
+
+def fetch_gacha_ids() -> frozenset[int]:
+    """The gacha-scraper's data/bangumi_ids.json (not saved): Bangumi character ids."""
+    data = fetch_json(GACHA_IDS_URL)
+    if not isinstance(data, list):
+        raise ValueError("expected a JSON list")
+    return frozenset(i for v in data if (i := _int(v)))
 
 
 def fetch_vtubers() -> list[dict]:
@@ -480,31 +493,35 @@ def tag_names(rec: dict) -> Iterator[str]:
                 yield name.strip().casefold()
 
 
-def excluded_ids(series: list) -> frozenset[int]:
-    """The Bangumi subject id (`bangumi_id`) of every game in series.json; entries without
-    one (missing, 0 or not a number) are ignored."""
-    out = {_int(entry.get("bangumi_id")) for entry in series if isinstance(entry, dict)}
-    out.discard(0)
-    return frozenset(out)
-
-
-def select_subjects(path: Path, exclude: frozenset[int] = frozenset()) -> dict[int, dict]:
-    """id -> subject record for the animation / games that carry one of TAGS, minus the
-    subjects whose id is in `exclude`."""
-    out: dict[int, dict] = {}
-    skipped: list[str] = []
-    for rec in read_jsonl(path):
-        if _int(rec.get("type")) not in SUBJECT_TYPES or TAGS.isdisjoint(tag_names(rec)):
-            continue
-        sid = _int(rec.get("id"))
-        if sid in exclude:
-            skipped.append(rec.get("name") or str(sid))
-            continue
-        out[sid] = rec
-    if exclude:
-        print(f"excluded {len(skipped)} subjects that are in series.json"
-              + (f": {', '.join(skipped[:10])}{' ...' if len(skipped) > 10 else ''}" if skipped else ""))
+def gacha_subjects(series: list) -> dict[int, dict]:
+    """Bangumi subject id (`bangumi_id`) -> entry of every game in series.json; entries
+    without one (missing, 0 or not a number) are ignored."""
+    out = {_int(e.get("bangumi_id")): e for e in series if isinstance(e, dict)}
+    out.pop(0, None)
     return out
+
+
+def select_subjects(path: Path, include: frozenset[int] = frozenset()) -> dict[int, dict]:
+    """id -> subject record for the animation / games that carry one of TAGS, plus those
+    whose id is in `include` whatever their tags."""
+    out: dict[int, dict] = {}
+    for rec in read_jsonl(path):
+        sid = _int(rec.get("id"))
+        if _int(rec.get("type")) in SUBJECT_TYPES and (sid in include or not TAGS.isdisjoint(tag_names(rec))):
+            out[sid] = rec
+    return out
+
+
+def gacha_names(entry: dict, langs: list[str]) -> tuple[list[str], list[str]]:
+    """-> (title per language of `langs`, game + every title + alias) of a series.json entry."""
+    titles = entry.get("title") if isinstance(entry.get("title"), dict) else {}
+    per = [titles.get(lang) if isinstance(titles.get(lang), str) else "" for lang in langs]
+    game = entry.get("game") if isinstance(entry.get("game"), str) else ""
+    if not any(per):
+        per[0] = game                                    # at least the English slot
+    every = [game, *(v for v in titles.values() if isinstance(v, str)),
+             *(a for a in entry.get("aliases") or () if isinstance(a, str))]
+    return per, every
 
 
 def release_key(rec: dict, sid: int) -> tuple[str, int]:
@@ -818,12 +835,14 @@ def apply_acdb(index: dict, data: acdb.Acdb) -> None:
           f"{sum(1 for c in chars if not c[0][en])} characters still without one")
 
 
-def build_series_index(index: dict, gacha: list) -> dict:
+def build_series_index(index: dict, gacha: list, known: dict[int, int] | None = None) -> dict:
     """`index` without `chars` / `names`, with the games of series.json (`gacha`) appended to
     `series` and their names added to `aliases` (a game wins a clash with an existing alias).
     `scores` has one number per series, its popularity: the summed score (`collects`) of the
     characters of `index` that are in it. The characters of a gacha game are not in `index`, so
     a game gets the highest score of all (the gacha games are the best known ones).
+    A game whose `bangumi_id` is in `known` (subject id -> series index) already is a series
+    of `index`: it is not appended again, only its aliases and score are applied to it.
     `index` itself is not changed. A game with no title at all is skipped; one whose
     norm()ed names are all already used by another game of `gacha` is still added."""
     langs = index["langs"]
@@ -839,18 +858,16 @@ def build_series_index(index: dict, gacha: list) -> dict:
     for entry in gacha:
         if not isinstance(entry, dict):
             continue
-        titles = entry.get("title") if isinstance(entry.get("title"), dict) else {}
-        per = [titles.get(lang) if isinstance(titles.get(lang), str) else "" for lang in langs]
-        game = entry.get("game") if isinstance(entry.get("game"), str) else ""
-        if not any(per):
-            per[0] = game                                # at least the English slot
-        if not any(per):
-            continue
-        si = len(series)
-        series.append(per)
-        scores.append(top)
-        every = [game, *(v for v in titles.values() if isinstance(v, str)),
-                 *(a for a in entry.get("aliases") or () if isinstance(a, str))]
+        per, every = gacha_names(entry, langs)
+        si = (known or {}).get(_int(entry.get("bangumi_id")))
+        if si is None:
+            if not any(per):
+                continue
+            si = len(series)
+            series.append(per)
+            scores.append(top)
+        else:
+            scores[si] = top
         for text in every:
             if key := norm(text):
                 aliases[key] = si
@@ -866,11 +883,19 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
                 english_names: dict[str, str] | None = None,
                 birthdays: dict[str, tuple[int, int]] | None = None,
                 mal_english: dict[int, str] | None = None,
-                acdb_data: acdb.Acdb | None = None) -> dict:
-    subjects = select_subjects(data_dir / SUBJECTS, exclude)
+                acdb_data: acdb.Acdb | None = None,
+                gacha: dict[int, dict] | None = None,
+                gacha_series: dict[int, int] | None = None) -> dict:
+    """`exclude` holds character ids, `gacha` the entries of gacha_subjects(); the series
+    index of each of those that is in the index is stored into `gacha_series`."""
+    gacha = gacha or {}
+    subjects = select_subjects(data_dir / SUBJECTS, frozenset(gacha))
     print(f"subjects (anime / games with a matching tag): {len(subjects)}")
     char_subject = first_subject_per_character(data_dir / LINKS, subjects)
     print(f"characters linked to them: {len(char_subject)}")
+    linked = len(char_subject)
+    char_subject = {cid: sid for cid, sid in char_subject.items() if cid not in exclude}
+    print(f"gacha characters excluded: {linked - len(char_subject)}")
 
     langs = ["en_us", "ja_jp", "zh_cn"] + (["zh_tw"] if s2t else [])
     n = len(langs)
@@ -913,6 +938,17 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
         for t in every:
             if key := norm(t):
                 aliases.setdefault(key, i)
+
+    for sid, entry in gacha.items():                 # same titles as the gacha index
+        if (i := series_idx.get(sid)) is None:
+            continue
+        per, every = gacha_names(entry, langs)
+        series[i] = [new or old for new, old in zip(per, series[i])]
+        for t in every:
+            if key := norm(t):
+                aliases[key] = i
+        if gacha_series is not None:
+            gacha_series[sid] = i
 
     chars: list[list] = []
     names: dict[str, list[int]] = {}
@@ -987,9 +1023,12 @@ def write_json(path: Path, data: dict) -> None:
 def main() -> None:
     try:
         gacha = fetch_series()
-        exclude = excluded_ids(gacha)
     except Exception as e:
         sys.exit(f"Could not fetch {SERIES_URL}: {e}")
+    try:
+        exclude = fetch_gacha_ids()
+    except Exception as e:
+        sys.exit(f"Could not fetch {GACHA_IDS_URL}: {e}")
     try:
         vtubers = fetch_vtubers()
     except Exception as e:
@@ -1010,10 +1049,11 @@ def main() -> None:
     english_names = read_english_names(update_mal_dataset())
     acdb_path = acdb.update(CACHE_DIR)
     acdb_data = acdb.load(acdb_path) if acdb_path else None
+    gacha_series: dict[int, int] = {}
     index = build_index(CACHE_DIR, s2t, exclude, vtubers, english, english_names, birthdays, mal_english,
-                        acdb_data)
+                        acdb_data, gacha_subjects(gacha), gacha_series)
     write_json(OUTPUT, index)
-    write_json(SERIES_OUTPUT, build_series_index(index, gacha))
+    write_json(SERIES_OUTPUT, build_series_index(index, gacha, gacha_series))
 
 
 if __name__ == "__main__":

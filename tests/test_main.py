@@ -175,35 +175,35 @@ SERIES = [
 ]
 
 
-def test_excluded_ids():
-    assert main.excluded_ids(SERIES) == {40, 1}
+def test_gacha_subjects():
+    assert set(main.gacha_subjects(SERIES)) == {40, 1}
 
 
-def test_subjects_in_series_json_are_excluded_by_bangumi_id(data):
-    ex = main.excluded_ids(SERIES)
-    # 40 and 1 are excluded by id. 10 is kept although an entry without bangumi_id has its title.
-    assert sorted(main.select_subjects(data / "subject.jsonlines", ex)) == [10]
+def test_gacha_characters_are_excluded_but_the_others_of_the_game_are_kept(data):
+    idx = main.build_index(data, t2s_like, frozenset({100}), gacha=main.gacha_subjects(SERIES))
+    assert {c[2] for c in idx["chars"]} == {40, 777}          # Rin (100) is gone, the others stay
+    assert norm("Rin Tohsaka") not in idx["names"]
 
 
-def test_a_title_in_series_json_no_longer_excludes(data):
-    ex = main.excluded_ids([{"game": "Fate/stay night", "title": {"en_us": "Fate/stay night"},
-                             "aliases": ["Final Fantasy X"]}])
-    assert ex == frozenset()
-    assert sorted(main.select_subjects(data / "subject.jsonlines", ex)) == [1, 10, 40]
+def test_gacha_subject_is_kept_without_a_tag_and_takes_the_series_json_titles(data):
+    known: dict[int, int] = {}
+    entry = {"game": "Untagged Gacha", "bangumi_id": 30, "title": {"en_us": "The Gacha"}, "aliases": ["TG"]}
+    idx = main.build_index(data, t2s_like, gacha=main.gacha_subjects([entry]), gacha_series=known)
+    i = known[30]
+    assert idx["series"][i][0] == "The Gacha"
+    assert idx["aliases"][norm("TG")] == idx["aliases"][norm("Untagged Gacha")] == i
+    assert 1 in {c[2] for c in idx["chars"] if c[1] == [i]}
+    out = main.build_series_index(idx, [entry], known)
+    assert out["series"] == idx["series"]                     # not appended a second time
+    assert out["scores"][i] == max(out["scores"])
 
 
-def test_excluded_subject_does_not_claim_its_characters(data):
-    ex = main.excluded_ids([{"game": "Fate/stay night", "bangumi_id": 1}])
-    idx = main.build_index(data, t2s_like, ex)
-    assert len(idx["series"]) == 2                           # subjects 10 and 40
-    rin = next(c for c in idx["chars"] if c[2] == 5000)
-    assert idx["series"][rin[1][0]][1] == "Fate/hollow ataraxia"   # 100: 1 is gone -> next lowest, 10
-
-
-def test_character_only_in_excluded_subjects_is_dropped(data):
-    ex = main.excluded_ids([{"game": "ファイナルファンタジーX", "bangumi_id": 40}])
-    idx = main.build_index(data, t2s_like, ex)
-    assert 777 not in {c[2] for c in idx["chars"]}           # Tidus was only in subject 40
+def test_fetch_gacha_ids(monkeypatch):
+    monkeypatch.setattr(main, "fetch_json", lambda url: [3, "4", 0, None])
+    assert main.fetch_gacha_ids() == {3, 4}
+    monkeypatch.setattr(main, "fetch_json", lambda url: {"message": "nope"})
+    with pytest.raises(ValueError):
+        main.fetch_gacha_ids()
 
 
 def test_no_exclusion_by_default(data):

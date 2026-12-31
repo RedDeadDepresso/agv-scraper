@@ -17,10 +17,12 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    `subject-characters.jsonlines` and `character.jsonlines` into `cache/`, deletes the zip and
    saves `cache/latest.json`;
 2. keeps the animation and games tagged `visual novel`, `japan` or `jrpg` (`TAGS` in `main.py`),
-   except the gacha games: those whose subject id is the `bangumi_id` of an entry in the
-   gacha-scraper's
-   [`config/series.json`](https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/config/series.json)
-   (fetched every run, not saved);
+   plus, whatever their tags, the gacha games of the gacha-scraper's
+   [`config/series.json`](https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/config/series.json).
+   The characters listed in its
+   [`data/bangumi_ids.json`](https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/data/bangumi_ids.json)
+   are left out, so only the other characters of those games (NPCs, ...) are indexed, under the
+   titles of `series.json` (both files are fetched every run, not saved);
 3. gives each of their characters the earliest released of those subjects as its series (the
    subject's `date`, then the lowest id), so a game wins over its anime adaptation;
 4. reads the Japanese, Chinese and English names and aliases of the series and the characters
@@ -66,10 +68,12 @@ The format is described at the top of `main.py`.
 ## Series-only index
 
 `indices/agv_series.json` is the same index without `chars` and `names`
-(`{"version", "langs", "series", "scores", "aliases"}`; no `hair` either). `scores` has one number per series, its popularity: the summed score of its characters. A gacha game has no characters in the index, so it gets the highest score of all. The gacha games of the fetched `config/series.json`
-are merged into it: each is appended after the Bangumi series (the indices of the others do not
-change), its titles fill the languages of `langs`, and its `game`, titles and `aliases` become
-`aliases` keys. If a name clashes with a Bangumi series, the gacha game wins.
+(`{"version", "langs", "series", "scores", "aliases"}`; no `hair` either). `scores` has one number per series, its popularity: the summed score of its characters. A gacha
+game gets the highest score of all, as its playable characters are not in the index. The gacha games
+of `config/series.json` are merged into it: one that already is a series of `agv.json` keeps its
+index, the others are appended after the Bangumi series, so the other indices do not change. Its
+titles fill the languages of `langs`, and its `game`, titles and `aliases` become `aliases` keys.
+If a name clashes with a Bangumi series, the gacha game wins.
 
 ## Published file
 
