@@ -49,7 +49,9 @@ No arguments. Install the dependencies first with `pip install -r requirements.t
    ([`characters.sql.gz`](https://www.animecharactersdatabase.com/hosted/characters.sql.gz), kept in `cache/`;
    the request is conditional on its ETag / Last-Modified, so an unchanged file is not downloaded
    again) and takes from it each character's hair colour, and an English name for those still without
-   one (looked up by the Japanese name). The dump has no series names, so its numeric `publisher`
+   one (looked up by the Japanese name). Series get their ACDB ids from
+   [`anime-titles-dump.txt`](https://ami.animecharactersdatabase.com/anime-titles-dump.txt) (matched by
+   title) or a gacha game's `acdb_ids`. The character dump has no series names, so its numeric `publisher`
    (the source work) is linked to a series by the characters they share, which tells namesakes apart;
    see `acdb.py`. Without the dump the index is built without these;
 7. appends the VTubers: the `vtuber` entries of the

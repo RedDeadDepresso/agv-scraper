@@ -40,7 +40,8 @@ the Bangumi Archive (https://github.com/bangumi/Archive). Run it with no argumen
    used. The Kaggle archive is downloaded into cache/ only if cache/mal_characters_detailed.csv
    is missing; only that csv is extracted and the archive is deleted.
 7. Hair colours and the remaining English names come from the Anime Characters Database dump
-   (characters.sql.gz, see acdb.py; cached in cache/, downloaded again only when it changed). A
+   (characters.sql.gz, see acdb.py; cached in cache/, downloaded again only when it changed). The series' ids come from the ACDB title dump (ACDB_TITLES_URL), matched
+   by title, or from a gacha game's `acdb_ids` in series.json. A
    character with a Japanese name and still no English one gets the dump's, after the MAL dataset.
    Both are skipped when the dump is unavailable.
 8. VTubers: the `vtuber` entries of the VTuber database (VTUBERS_URL, fetched, not saved) are
@@ -87,6 +88,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+import html
 import hashlib
 import json
 import os
@@ -120,6 +122,9 @@ SERIES_URL = "https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/re
 # The Bangumi character ids of the gacha characters; these characters are left out.
 GACHA_IDS_URL = "https://raw.githubusercontent.com/RedDeadDepresso/gacha-scraper/refs/heads/main/data/bangumi_ids.json"
 # The VTuber database (https://github.com/dd-center/vdb); its `vtuber` entries are added last.
+# ACDB's work titles, `<publisher id>|<type>|<mediatype>|<title>`: the ids of the series.
+ACDB_TITLES_URL = "https://ami.animecharactersdatabase.com/anime-titles-dump.txt"
+ACDB_TITLES_NAME = "anime-titles-dump.txt"   # in CACHE_DIR, its ETag next to it
 VTUBERS_URL = "https://vdb.vtbs.moe/json/list.json"
 VTUBER_SERIES = "VTubers"
 VTUBER_TYPES = frozenset({"vtuber"})         # not "group" (agencies), "fan" or "misc"
@@ -421,6 +426,36 @@ def update_mal_catalog() -> Path | None:
     finally:
         gz.unlink(missing_ok=True)
         part.unlink(missing_ok=True)
+
+
+def update_acdb_titles() -> Path | None:
+    """The newest ACDB title dump in cache/, else the one already there, else None."""
+    path = CACHE_DIR / ACDB_TITLES_NAME
+    part, etag_file = path.with_name(path.name + ".part"), path.with_name(path.name + ".etag")
+    try:
+        saved = etag_file.read_text(encoding="utf-8").strip() if path.exists() and etag_file.exists() else ""
+        etag = download_if_changed(ACDB_TITLES_URL, part, saved)
+        if etag is not None:
+            if not read_acdb_titles(part):
+                raise ValueError("no titles in the download")
+            os.replace(part, path)
+            etag_file.write_text(etag, encoding="utf-8")
+    except Exception as e:
+        print(f"Could not get the ACDB titles ({ACDB_TITLES_URL}): {e}")
+    finally:
+        part.unlink(missing_ok=True)
+    return path if path.exists() else None
+
+
+def read_acdb_titles(path: Path) -> dict[str, set[int]]:
+    """norm(title) -> the ids of the ACDB works with that title."""
+    out: dict[str, set[int]] = {}
+    with path.open(encoding="utf-8", errors="replace") as f:
+        for line in f:
+            fields = line.rstrip("\r\n").split("|", 3)
+            if len(fields) == 4 and fields[0].isdigit() and (key := norm(html.unescape(fields[3]))):
+                out.setdefault(key, set()).add(int(fields[0]))
+    return out
 
 
 def data_complete() -> bool:
@@ -808,16 +843,18 @@ def vtuber_names(rec: dict, s2t: Callable[[str], str] | None) -> tuple[list[str]
 # Index
 # ---------------------------------------------------------------------------
 
-def apply_acdb(index: dict, data: acdb.Acdb) -> None:
+def apply_acdb(index: dict, data: acdb.Acdb, publishers: dict[int, set[int]] | None = None) -> None:
     """Add `hair` to `index` and give the characters that have a Japanese name but no English one
-    the name the ACDB dump has for them (also added to `names`)."""
+    the name the ACDB dump has for them (also added to `names`). `publishers` holds the known
+    ACDB ids of the series (series index -> ids)."""
     chars, names = index["chars"], index["names"]
     en, ja = index["langs"].index("en_us"), index["langs"].index("ja_jp")
     aliases: dict[int, list[str]] = {}
     for key, ids in names.items():
         for ci in ids:
             aliases.setdefault(ci, []).append(key)
-    matches = data.match([acdb.Query(c[0][ja], c[0][en], tuple(c[1]), tuple(aliases.get(ci, ())))
+    matches = data.match([acdb.Query(c[0][ja], c[0][en], tuple(c[1]), tuple(aliases.get(ci, ())),
+                                     tuple(p for s in c[1] for p in (publishers or {}).get(s, ())))
                           for ci, c in enumerate(chars)])
     hair: dict[str, str] = {}
     added = 0
@@ -884,6 +921,7 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
                 birthdays: dict[str, tuple[int, int]] | None = None,
                 mal_english: dict[int, str] | None = None,
                 acdb_data: acdb.Acdb | None = None,
+                acdb_titles: dict[str, set[int]] | None = None,
                 gacha: dict[int, dict] | None = None,
                 gacha_series: dict[int, int] | None = None) -> dict:
     """`exclude` holds character ids, `gacha` the entries of gacha_subjects(); the series
@@ -950,6 +988,15 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
         if gacha_series is not None:
             gacha_series[sid] = i
 
+    # the ACDB ids of each series: by title, a gacha game's own `acdb_ids` instead if it has them
+    publishers: dict[int, set[int]] = {}
+    for i, titles in enumerate(series):
+        publishers[i] = {p for t in titles if (key := norm(t)) for p in (acdb_titles or {}).get(key, ())}
+    for sid, entry in gacha.items():
+        if (i := series_idx.get(sid)) is not None and entry.get("acdb_ids"):
+            publishers[i] = {p for v in entry["acdb_ids"] if (p := _int(v))}
+    print(f"ACDB ids known for {sum(map(bool, publishers.values()))} of {len(series)} series")
+
     chars: list[list] = []
     names: dict[str, list[int]] = {}
     english_chars = 0
@@ -1010,7 +1057,7 @@ def build_index(data_dir: Path, s2t: Callable[[str], str] | None = None,
     index = {"version": 1, "langs": langs, "series": series, "aliases": aliases,
              "chars": chars, "names": names}
     if acdb_data is not None:
-        apply_acdb(index, acdb_data)
+        apply_acdb(index, acdb_data, publishers)
     return index
 
 
@@ -1049,9 +1096,11 @@ def main() -> None:
     english_names = read_english_names(update_mal_dataset())
     acdb_path = acdb.update(CACHE_DIR)
     acdb_data = acdb.load(acdb_path) if acdb_path else None
+    titles_path = update_acdb_titles() if acdb_data else None
+    acdb_titles = read_acdb_titles(titles_path) if titles_path else None
     gacha_series: dict[int, int] = {}
     index = build_index(CACHE_DIR, s2t, exclude, vtubers, english, english_names, birthdays, mal_english,
-                        acdb_data, gacha_subjects(gacha), gacha_series)
+                        acdb_data, acdb_titles, gacha_subjects(gacha), gacha_series)
     write_json(OUTPUT, index)
     write_json(SERIES_OUTPUT, build_series_index(index, gacha, gacha_series))
 

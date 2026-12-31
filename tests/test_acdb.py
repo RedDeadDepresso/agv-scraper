@@ -91,3 +91,8 @@ def test_update_rejects_a_page_that_is_not_the_dump(tmp_path, monkeypatch):
     monkeypatch.setattr(acdb.urllib.request, "urlopen", lambda r, timeout: io.BytesIO(b"<html>"))
     assert acdb.update(tmp_path) is None
     assert not list(tmp_path.iterdir())
+
+
+def test_english_name_is_tried_within_the_publishers():
+    data = acdb.Acdb([acdb.Row("Aria", "アリア", "blue", 1), acdb.Row("Aria", "", "pink", 2)])
+    assert data.match([acdb.Query("アリア", "Aria", (), publishers=(2,))])[0].hair == "pink"

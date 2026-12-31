@@ -912,3 +912,14 @@ def test_series_scores_are_the_summed_character_scores_and_games_get_the_top(ind
     assert len(out["scores"]) == len(out["series"]) == 6
     assert out["scores"][:3] == [5000, 40, 777]                              # subjects 1, 10, 40
     assert out["scores"][3:] == [max(out["scores"][:3])] * 3                 # the gacha games
+
+
+def test_acdb_titles_and_ids(tmp_path):
+    path = tmp_path / "titles.txt"
+    path.write_text("# c\n5|1|4|Air\n5|2|4|&#12456;&#12450;&#12540;\n9|1|2|Air\n", encoding="utf-8")
+    titles = main.read_acdb_titles(path)
+    assert titles == {"air": {5, 9}, main.norm("エアー"): {5}}
+    data = main.acdb.Acdb([main.acdb.Row("Misuzu", "", "blonde", 5), main.acdb.Row("Misuzu", "", "red", 7)])
+    index = {"langs": ["en_us", "ja_jp"], "chars": [[["Misuzu", ""], [0], 1]], "names": {}}
+    main.apply_acdb(index, data, {0: titles["air"]})
+    assert index["hair"] == {"0": "blonde"}
